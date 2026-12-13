@@ -2,10 +2,11 @@ from io import BytesIO
 from types import SimpleNamespace
 
 import requests
+import pytest
 
 import ai_client
 import catalog_search
-from analyzer import _relevant_section, find_matches
+from analyzer import _relevant_section, extract_courses, find_matches
 from app import app
 from catalog_search import parse_search_results
 
@@ -141,3 +142,48 @@ def test_anonymous_endpoint_respects_its_free_rate_limit(monkeypatch):
     monkeypatch.setattr(ai_client.requests, "post", complete)
     assert ai_client.get_completion("One") == ai_client.get_completion("Two") == "OK"
     assert calls == [100, 146]
+
+
+@pytest.mark.parametrize("status, headers, payload, second_at", [
+    (402, {}, {"error": {"code": "FREE_LIMIT", "message": "Retry after 50s"}}, 151),
+    (429, {"Retry-After": "48"}, {}, 149),
+    (200, {}, {"choices": [{"message": {"content": ""}}]}, 146),
+])
+def test_anonymous_completion_recovers_once(monkeypatch, status, headers, payload, second_at):
+    now = [100.0]
+    call_times = []
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)
+    monkeypatch.setattr(ai_client, "_next_pollinations_request", 0)
+    monkeypatch.setattr(ai_client, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ai_client, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+
+    def complete(*args, **kwargs):
+        call_times.append(now[0])
+        if len(call_times) == 1:
+            response = requests.Response()
+            response.status_code = status
+            response.headers.update(headers)
+            response.json = lambda: payload
+            return response
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               json=lambda: {"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(ai_client.requests, "post", complete)
+    assert ai_client.get_completion("Catalog") == "OK"
+    assert call_times == [100, second_at]
+
+
+@pytest.mark.parametrize("initial", ['{"courses":[]}', '{"courses":', '{"courses":[{"nome":"Invented","fonte":0}]}'])
+def test_empty_or_unusable_extraction_retries_primary_catalog(monkeypatch, initial):
+    prompts = []
+
+    def complete(prompt, system):
+        prompts.append(prompt)
+        if len(prompts) == 1:
+            return initial
+        return '{"courses":[null,{"nome":"Databases","fonte":0}]}'
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    courses = extract_courses([("primary", "Databases"), ("secondary", "Admissions")], "University")
+    assert [(c["nome"], c["fonte"]) for c in courses] == [("Databases", "primary")]
+    assert "Admissions" in prompts[0] and "Admissions" not in prompts[1]

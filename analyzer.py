@@ -3,6 +3,7 @@
 import csv
 import io
 import json
+import logging
 import re
 from difflib import SequenceMatcher
 
@@ -23,6 +24,7 @@ MATCH_SYSTEM = (
     "Confronta insegnamenti per il Learning Agreement Erasmus. Valuta argomenti, "
     "livello e crediti, non soltanto parole in comune. Rispondi in JSON."
 )
+logger = logging.getLogger(__name__)
 
 
 def _course(name, cycle="N/D", language="N/D", credits=0, description=""):
@@ -95,16 +97,25 @@ Restituisci {{"courses": [{{"nome": "...", "ciclo": "N/D", "lingua": "N/D", "cre
 "descrizione": "...", "fonte": 0}}]}}. Il campo fonte è l'indice numerico della fonte.
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
-{excerpts}
 """
     modeled_sources = set()
     source_text = [f" {normalized(content)} " for _, content in documents]
-    try:
-        for item in _json_response(prompt, EXTRACT_SYSTEM, "courses"):
-            name = item["nome"].strip()
-            source = int(item["fonte"])
-            title = normalized(name)
-            if title and 0 <= source < len(documents) and f" {title} " in source_text[source]:
+    primary_excerpt = f"Fonte 0:\n{excerpts_by_source[0][:12000]}"
+    for attempt, (excerpt, source_count) in enumerate(((excerpts, len(documents)), (primary_excerpt, 1)), 1):
+        try:
+            items = _json_response(prompt + excerpt + "\n", EXTRACT_SYSTEM, "courses")
+        except CompletionUnavailable:
+            break
+        except (ValueError, KeyError, TypeError) as exc:
+            logger.info("Estrazione: JSON non valido (%s), tentativo %d", type(exc).__name__, attempt)
+            continue
+        for item in items:
+            try:
+                name = item["nome"].strip()
+                source = int(item["fonte"])
+                title = normalized(name)
+                if not title or not 0 <= source < source_count or f" {title} " not in source_text[source]:
+                    continue
                 credits = item.get("crediti", 0)
                 courses[name.casefold()] = {
                     **_course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
@@ -112,8 +123,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                     "fonte": documents[source][0],
                 }
                 modeled_sources.add(source)
-    except (CompletionUnavailable, ValueError, KeyError, TypeError, AttributeError):
-        pass
+            except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
+                continue
+        logger.info("Estrazione: %d righe modello, %d corsi verificati, tentativo %d",
+                    len(items), len(courses), attempt)
+        if courses:
+            break
     for source, (label, content) in enumerate(documents):
         if source not in modeled_sources:
             for course in _fallback_extract(content):

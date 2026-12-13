@@ -251,12 +251,16 @@ def analyze():
         level = uni["level"] or home.get("level", "")
         year = uni["year"]
         urls = search_catalogs(uni["name"], program, level, year, abroad)
+        app.logger.info("Ricerca cataloghi: %d candidati", len(urls))
         sources = list(uni["sources"])
         existing = {source["value"] for source in sources if source["type"] == "url"}
         sources.extend({"type": "url", "value": url, "label": url} for url in urls if url not in existing)
         with ThreadPoolExecutor(max_workers=4) as pool:
             documents = [document for document in pool.map(read_source, sources) if document]
+        app.logger.info("Lettura cataloghi: %d/%d fonti leggibili (%s caratteri per fonte)",
+                        len(documents), len(sources), [len(content) for _, content in documents])
         courses = extract_courses(documents, uni["name"], program, level, year, abroad)
+        app.logger.info("Estrazione cataloghi: %d corsi", len(courses))
         uni["courses"] = courses
         uni["csv"] = courses_to_csv(courses, uni["name"]) if courses else ""
         usable = {label for label, _ in documents}

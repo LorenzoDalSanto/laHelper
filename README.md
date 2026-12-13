@@ -36,8 +36,9 @@ Apri [http://localhost:5050](http://localhost:5050). In alternativa, lancia
   programmi, semestre, lingua, crediti e restrizioni con il coordinatore.
 - Il modello gratuito predefinito è l'endpoint anonimo di Pollinations. Il
   servizio permette una richiesta ogni 45 secondi: una ricerca con più atenei
-  può richiedere qualche minuto. Se
-  non risponde, l'app può estrarre righe come `Basi di dati - 6 CFU` o
+  può richiedere qualche minuto. L'app riprova dopo un limite temporaneo
+  o una risposta vuota e può rianalizzare la fonte più pertinente da sola.
+  Senza una risposta utilizzabile, può estrarre righe come `Basi di dati - 6 CFU` o
   CSV con intestazione `nome,ciclo,lingua,crediti,descrizione`, e confrontare
   i titoli senza AI. Le pagine non strutturate potrebbero richiedere un'altra
   fonte. Per contenere tempi e limiti del servizio, l'analisi usa estratti

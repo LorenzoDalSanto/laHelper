@@ -1,5 +1,7 @@
 """Client per modelli gratuiti senza credenziali."""
 
+import logging
+import re
 from threading import Lock
 from time import monotonic, sleep
 
@@ -11,6 +13,7 @@ import config
 _pollinations_lock = Lock()
 _next_pollinations_request = 0.0
 POLLINATIONS_INTERVAL = 46
+logger = logging.getLogger(__name__)
 
 
 class CompletionUnavailable(Exception):
@@ -26,26 +29,71 @@ def _reserve_pollinations_slot():
         _next_pollinations_request = monotonic() + POLLINATIONS_INTERVAL
 
 
+def _rate_limit_delay(response, pollinations):
+    status = response.status_code
+    message = ""
+    if status == 402 and pollinations:
+        try:
+            error = response.json()["error"]
+            if error["code"] != "FREE_LIMIT":
+                return None
+            message = error.get("message", "")
+        except (ValueError, TypeError, KeyError):
+            return None
+    elif status != 429:
+        return None
+
+    retry_after = response.headers.get("Retry-After", "")
+    if not retry_after.isdecimal():
+        hint = re.search(r"Retry after (\d+)s", str(message), re.I)
+        retry_after = hint[1] if hint else str(POLLINATIONS_INTERVAL if pollinations else 2)
+    delay = int(retry_after)
+    return delay + 1 if delay <= 60 else None
+
+
+def _defer_retry(delay, pollinations):
+    global _next_pollinations_request
+    if pollinations:
+        with _pollinations_lock:
+            _next_pollinations_request = max(_next_pollinations_request, monotonic() + delay)
+    elif delay:
+        sleep(delay)
+
+
 def get_completion(prompt: str, system: str = "") -> str:
     if not config.COMPLETION_URL:
         raise CompletionUnavailable()
-    if config.COMPLETION_URL == config.POLLINATIONS_URL:
-        _reserve_pollinations_slot()
-    try:
-        response = requests.post(
-            config.COMPLETION_URL,
-            json={
-                "model": config.COMPLETION_MODEL,
-                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
-                "temperature": 0.1,
-                "max_tokens": 5000,
-            },
-            timeout=(5, 30),
-        )
-        response.raise_for_status()
-        content = response.json()["choices"][0]["message"]["content"]
-        if not isinstance(content, str) or not content.strip():
-            raise ValueError("Risposta vuota")
-        return content.strip()
-    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
-        raise CompletionUnavailable() from exc
+    pollinations = config.COMPLETION_URL == config.POLLINATIONS_URL
+    for attempt in range(2):
+        if pollinations:
+            _reserve_pollinations_slot()
+        try:
+            response = requests.post(
+                config.COMPLETION_URL,
+                json={
+                    "model": config.COMPLETION_MODEL,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                    "max_tokens": 5000,
+                },
+                timeout=(5, 30),
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Risposta vuota")
+            return content.strip()
+        except requests.HTTPError as exc:
+            delay = _rate_limit_delay(exc.response, pollinations) if exc.response is not None else None
+            status = exc.response.status_code if exc.response is not None else None
+            logger.info("Risposta HTTP del modello: %s; tentativo %d", status, attempt + 1)
+            if delay is not None and (pollinations or not attempt):
+                _defer_retry(delay, pollinations)
+            if attempt or delay is None:
+                raise CompletionUnavailable() from exc
+        except (requests.Timeout, ValueError, KeyError, TypeError, IndexError) as exc:
+            logger.info("Risposta del modello assente o non valida (%s); tentativo %d", type(exc).__name__, attempt + 1)
+            if attempt:
+                raise CompletionUnavailable() from exc
+        except requests.RequestException as exc:
+            raise CompletionUnavailable() from exc
