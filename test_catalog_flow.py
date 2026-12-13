@@ -72,6 +72,24 @@ def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
                              "Ingegneria Informatica", "Triennale").startswith("BSc Computer Science")
 
 
+def test_official_exchange_index_supplies_course_pdf_when_search_has_no_results(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "tudelft.nl")
+
+    def get(url, **kwargs):
+        if url.startswith("https://www.tudelft.nl/"):
+            return SimpleNamespace(status_code=200, text="""
+                <a href="https://filelist.tudelft.nl/next-year.pdf">Electrical Engineering, Computer Science</a>
+                <a href="https://other.example/course-list.pdf">Computer Science</a>
+                <a href="/aerospace.pdf">Aerospace Engineering</a>
+            """)
+        return SimpleNamespace(raise_for_status=lambda: None, text="")
+
+    monkeypatch.setattr(catalog_search.requests, "get", get)
+    assert catalog_search.search_catalogs("TU Delft", "Ingegneria Informatica", "Triennale", abroad=True) == [
+        "https://filelist.tudelft.nl/next-year.pdf",
+    ]
+
+
 def test_verified_study_plan_fills_missing_credits(monkeypatch):
     monkeypatch.setattr("analyzer.get_completion",
                         lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":1}]}')

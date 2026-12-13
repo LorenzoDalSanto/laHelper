@@ -1,5 +1,5 @@
 import unicodedata
-from urllib.parse import urlsplit
+from urllib.parse import urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -10,6 +10,9 @@ EXCHANGE_SUBJECTS = {
 OFFICIAL_STUDY_PLANS = {
     ("universita di padova", "ingegneria informatica", "triennale"):
         "https://dataweb.unipd.it/data/current/corso/IN2912/percorso_formativo.pdf",
+}
+OFFICIAL_EXCHANGE_INDEXES = {
+    "tu delft": "https://www.tudelft.nl/en/education/admission-and-application/exchange-students/courses",
 }
 
 
@@ -43,6 +46,29 @@ def university_domain(name):
                 if link["type"] == "website":
                     return (urlsplit(link["value"]).hostname or "").removeprefix("www.")
     return ""
+
+
+def _exchange_catalogs(index, subjects):
+    try:
+        response = requests.get(index, timeout=8, allow_redirects=False)
+        if response.status_code != 200:
+            return {}
+    except requests.RequestException:
+        return {}
+    domain = urlsplit(index).hostname.removeprefix("www.")
+    terms = [set(normalized(name).split()) for name in subjects if normalized(name)]
+    catalogs = {}
+    for link in BeautifulSoup(response.text, "html.parser").select("a[href]"):
+        url = urljoin(index, link["href"])
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.scheme != "https" or not (host == domain or host.endswith("." + domain)):
+            continue
+        title = link.get_text(" ", strip=True)
+        words = set(normalized(title).split())
+        if parts.path.lower().endswith(".pdf") and any(subject <= words for subject in terms):
+            catalogs.setdefault(url, title)
+    return catalogs
 
 
 def search_catalogs(name, program, level, year="", abroad=False, limit=4):
@@ -103,7 +129,12 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
 
     candidates = [item for item in results.items() if not wrong_home_level(item)]
     ranked = [url for url, _ in sorted(candidates, key=rank, reverse=True)]
-    if not abroad:
+    if abroad:
+        index = OFFICIAL_EXCHANGE_INDEXES.get(normalized(name))
+        if index:
+            official = _exchange_catalogs(index, subjects)
+            ranked = list(dict.fromkeys([*official, *ranked]))
+    else:
         plan = OFFICIAL_STUDY_PLANS.get(tuple(map(normalized, (name, program, level))))
         if plan:
             ranked = [plan, *(url for url in ranked if url != plan)]
