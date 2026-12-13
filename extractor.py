@@ -193,6 +193,9 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
     for table in soup.select("table"):
         heading = table.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
         caption = table.find("caption")
+        labelled = [soup.find(id=ident) for parent in reversed(list(table.parents))
+                    for ident in parent.get("aria-labelledby", "").split()]
+        page_heading = soup.find("h1")
         notes = []
         for node in table.find_all_previous(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table"]):
             if node is heading or node.name == "table":
@@ -200,16 +203,38 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
             note = node.get_text(" ", strip=True)
             if re.search(r"\b(?:exchange|erasmus)\b", note, re.I):
                 notes.append(note)
-        context = "\n".join([*(node.get_text(" ", strip=True) for node in (heading, caption) if node),
-                             *reversed(notes)])
-        rows = [[cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
-                for row in table.select("tr")]
+        labels = [node.get_text(" ", strip=True) for node in (heading, caption, page_heading, *labelled) if node]
+        context = "\n".join(dict.fromkeys([*labels, *reversed(notes)]))
+        cells = [row.find_all(["td", "th"], recursive=False) for row in table.select("tr")]
+        rows = [[cell.get_text(" ", strip=True) for cell in row] for row in cells]
         records, _, partial = _structured_table(rows, context)
+        if not records:
+            records, partial = _labelled_html_rows(cells, context)
         incomplete.update(partial)
         tables.extend(records)
         for row in table.select("tr"):
             row.replace_with(" | ".join(cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])))
     return CatalogText("\n".join(soup.stripped_strings), tables, incomplete)
+
+
+def _labelled_html_rows(rows, context):
+    records, incomplete = [], set()
+    for row in rows:
+        labels = [set(_header(" ".join(cell.get("class", []))).split()) for cell in row]
+        titles = [i for i, label in enumerate(labels) if {"title", "name"} & label]
+        credits = [i for i, label in enumerate(labels) if {"credit", "credits", "ects", "cfu", "studiepunten"} & label]
+        if len(titles) != 1 or len(credits) != 1 or titles == credits:
+            continue
+        code = next((i for i, label in enumerate(labels) if "code" in label), None)
+        fields = [row[titles[0]].get_text(" ", strip=True), row[credits[0]].get_text(" ", strip=True)]
+        header = ["Course Title", "ECTS"]
+        if code is not None:
+            header.append("Code")
+            fields.append(row[code].get_text(" ", strip=True))
+        parsed, _, partial = _structured_table([header, fields], context)
+        records.extend(parsed)
+        incomplete.update(partial)
+    return records, incomplete
 
 
 class CatalogText(str):

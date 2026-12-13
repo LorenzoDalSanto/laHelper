@@ -15,7 +15,7 @@ CATALOG_TERMS = (
     "course list", "exchange students courses", "exchange courses", "courses for exchange",
     "insegnamenti", "curriculum", "program guide", "study guide", "programme guide", "onderwijsaanbod",
     "offerta formativa", "regolamento corso studi", "regolamento didattico", "course offer",
-    "study programme", "course units",
+    "study programme", "course units", "course overview",
 )
 NAVIGATION_TERMS = (
     "exchange", "incoming", "international", "education", "admission", "didattica",
@@ -121,7 +121,8 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                         continue
                     parent_context = f"{parent_label} {unquote(parent)}"
                     context = title
-                    if (is_catalog or catalog_pdf or academic_link) and subject_match(parent_context):
+                    if ((is_catalog or catalog_pdf or academic_link) and subject_match(parent_context)
+                            or abroad and is_catalog and "exchange" in normalized(parent_context)):
                         context = f"{title} {parent_context}".strip()
                     if is_catalog or catalog_pdf:
                         if pdf and parent_is_catalog:
