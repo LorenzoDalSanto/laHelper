@@ -39,3 +39,21 @@ def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):
         extractor.extract_from_url("https://example.edu/")
     assert resolutions == ["example.edu", "example.edu"]
     assert connections == [("https://93.184.216.34/", "example.edu")]
+
+
+def test_unicode_hostname_uses_the_same_nontransitional_idna_for_dns_host_and_tls(monkeypatch):
+    def resolve(host, port, **kwargs):
+        assert host == "xn--fa-hia.example"
+        return [(None, None, None, None, ("93.184.216.34", port))]
+
+    def get(session, url, **kwargs):
+        assert kwargs["headers"]["Host"] == "xn--fa-hia.example"
+        pool = session.get_adapter(url).poolmanager.connection_pool_kw
+        assert pool["server_hostname"] == pool["assert_hostname"] == "xn--fa-hia.example"
+        return SimpleNamespace(is_redirect=False, raise_for_status=lambda: None,
+                               iter_content=lambda **_: [b"<p>Catalog</p>"], headers={},
+                               encoding="utf-8", close=lambda: None)
+
+    monkeypatch.setattr(extractor.socket, "getaddrinfo", resolve)
+    monkeypatch.setattr(extractor.requests.Session, "get", get)
+    assert extractor.extract_from_url("https://faß.example/") == "Catalog"

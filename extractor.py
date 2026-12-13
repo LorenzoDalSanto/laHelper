@@ -10,6 +10,7 @@ import re
 import socket
 from urllib.parse import urljoin, urlsplit
 
+import idna
 import requests
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
@@ -30,7 +31,13 @@ def _pinned_source_url(url):
     if (parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None
             or parts.port not in {None, 80, 443}):
         raise ValueError("Usa un URL pubblico HTTP o HTTPS")
-    hostname = parts.hostname.encode("idna").decode("ascii")
+    try:
+        hostname = str(ipaddress.ip_address(parts.hostname))
+    except ValueError:
+        try:
+            hostname = idna.encode(parts.hostname, uts46=True).decode("ascii")
+        except idna.IDNAError as exc:
+            raise ValueError("Nome host non valido") from exc
     addresses = [ipaddress.ip_address(result[4][0])
                  for result in socket.getaddrinfo(hostname, parts.port, type=socket.SOCK_STREAM)]
     public_ips = [getattr(addr, "ipv4_mapped", None) or addr for addr in addresses]
