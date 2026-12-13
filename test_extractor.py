@@ -60,8 +60,8 @@ def test_html_table_reads_columns_by_heading(monkeypatch):
 
 def test_labelled_course_guide_cells_keep_section_and_credit_columns(monkeypatch):
     monkeypatch.setattr(extractor, "_download", lambda *args: (
-        b'<h1>Exchange course catalogue</h1><button id="section">Computing</button>'
-        b'<div aria-labelledby="section"><table><tr><td class="unit-credits">6 ECTS</td>'
+        b'<h1>Exchange course catalogue</h1><button aria-controls="section">Computing</button>'
+        b'<div id="section"><table><tr><td class="unit-credits">6 ECTS</td>'
         b'<td class="unit-title">Databases</td><td class="unit-code">DB1</td></tr></table></div>',
         "text/html", "utf-8", "https://example.edu/catalog",
     ))

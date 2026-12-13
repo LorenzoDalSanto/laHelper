@@ -140,7 +140,8 @@ def _scoped_table_courses(text, program, level):
         if not (row_degree or context_degree):
             if not ("exchange" in context_words or "erasmus" in context_words):
                 continue
-            named_degrees = all_degrees & (context_words | set(normalized(name).split()))
+            named_degrees = all_degrees & set(normalized(" ".join([name, *(
+                label for label in context.splitlines() if len(label) < 100 and not label.endswith("."))])).split())
             if named_degrees and not degrees & named_degrees:
                 continue
         description = " ".join(notes)

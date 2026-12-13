@@ -190,11 +190,16 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
         tag.decompose()
     tables = []
     incomplete = set()
+    controls = {target: node for node in soup.select("[aria-controls]")
+                for target in node["aria-controls"].split()}
     for table in soup.select("table"):
         heading = table.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
         caption = table.find("caption")
-        labelled = [soup.find(id=ident) for parent in reversed(list(table.parents))
-                    for ident in parent.get("aria-labelledby", "").split()]
+        labelled = []
+        for parent in reversed(list(table.parents)):
+            ids = parent.get("aria-labelledby", "").split()
+            labelled.extend(soup.find(id=ident) for ident in ids)
+            labelled.append(controls.get(parent.get("id")))
         page_heading = soup.find("h1")
         notes = []
         for node in table.find_all_previous(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table"]):
