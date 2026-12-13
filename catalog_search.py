@@ -145,10 +145,13 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
 
 def search_catalogs(name, program, level, year="", abroad=False, limit=4):
     deadline = monotonic() + DISCOVERY_BUDGET
+    pool = ThreadPoolExecutor(max_workers=1)
     try:
-        domain = university_domain(name)
-    except (requests.RequestException, ValueError, KeyError):
+        domain = pool.submit(university_domain, name).result(timeout=min(8, DISCOVERY_BUDGET))
+    except (requests.RequestException, TimeoutError, ValueError, KeyError):
         domain = ""
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     reference = f"site:{domain}" if domain else f'"{name}"'
     subjects = (program,)

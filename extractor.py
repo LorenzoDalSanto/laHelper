@@ -18,6 +18,7 @@ import idna
 import requests
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
+from urllib3.exceptions import HTTPError as TransportError
 
 _DOWNLOAD_WORKERS = ThreadPoolExecutor(max_workers=16)
 _DOWNLOAD_SLOTS = BoundedSemaphore(16)
@@ -130,11 +131,14 @@ def _download_until(url, deadline, domain):
                 read = getattr(getattr(resp, "raw", None), "read1", None)
                 chunks = (iter(lambda: read(65536, decode_content=True), b"") if read
                           else resp.iter_content(chunk_size=65536))
-                for chunk in chunks:
-                    _time_left(deadline)
-                    raw.extend(chunk)
-                    if len(raw) > 10 * 1024 * 1024:
-                        raise ValueError("La fonte supera 10 MB")
+                try:
+                    for chunk in chunks:
+                        _time_left(deadline)
+                        raw.extend(chunk)
+                        if len(raw) > 10 * 1024 * 1024:
+                            raise ValueError("La fonte supera 10 MB")
+                except TransportError as exc:
+                    raise requests.ConnectionError(str(exc)) from exc
                 return bytes(raw), resp.headers.get("Content-Type", ""), resp.encoding, url
             finally:
                 resp.close()

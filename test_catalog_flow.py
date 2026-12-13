@@ -1,5 +1,6 @@
 import csv
 from io import BytesIO, StringIO
+from threading import Event
 from types import SimpleNamespace
 
 import requests
@@ -164,6 +165,19 @@ def test_official_anchor_title_enriches_an_existing_generic_pdf_search_result(mo
     monkeypatch.setattr(catalog_search, "catalog_links",
                         lambda url, domain: [(second, "Study plan for Computing")] if url == root else [])
     assert catalog_search.search_catalogs("Example University", "Computing", "Triennale")[0] == second
+
+
+def test_discovery_budget_includes_ror_lookup(monkeypatch):
+    finished = Event()
+    monkeypatch.setattr(catalog_search, "DISCOVERY_BUDGET", 0.025)
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: finished.wait(2))
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=""))
+    try:
+        assert catalog_search.search_catalogs("Example University", "Computing", "Triennale") == []
+        assert not finished.is_set()
+    finally:
+        finished.set()
 
 
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
