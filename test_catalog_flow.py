@@ -13,6 +13,11 @@ from catalog_search import parse_search_results
 from extractor import CatalogText
 
 
+@pytest.fixture(autouse=True)
+def no_live_sitemaps(monkeypatch):
+    monkeypatch.setattr(catalog_search, "sitemap_links", lambda *args: [])
+
+
 def test_search_results_are_catalog_candidates_on_the_university_domain():
     html = """
     <div id="web"><ol>
@@ -115,6 +120,19 @@ def test_exchange_catalog_context_ranks_subject_pdf_without_catalog_in_its_name(
     }.get(url, []))
     urls = catalog_search.search_catalogs("University", "Computing", "Triennale", abroad=True)
     assert urls == ["https://docs.example.edu/2026.pdf", "https://www.example.edu/exchange-courses"]
+
+
+def test_programme_sitemap_seeds_targeted_home_catalog(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    programme = "https://example.edu/degrees/chemical-engineering"
+    plan = "https://docs.example.edu/study-plan.pdf"
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=""))
+    monkeypatch.setattr(catalog_search, "sitemap_links",
+                        lambda root, domain, matches: [url for url in (programme, root) if matches(url)])
+    monkeypatch.setattr(catalog_search, "catalog_links",
+                        lambda url, domain: [(plan, "Study plan")] if url == programme else [])
+    assert catalog_search.search_catalogs("Example University", "Chemical Engineering", "Triennale")[0] == plan
 
 
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):

@@ -8,6 +8,7 @@ import ipaddress
 import os
 import re
 import socket
+from xml.etree import ElementTree
 from urllib.parse import urldefrag, urljoin, urlsplit
 
 import idna
@@ -124,6 +125,27 @@ def catalog_links(url, domain):
             title = anchor.get_text(" ", strip=True) or anchor.get("title", "")
             links.setdefault(target, title)
     return list(links.items())
+
+
+def sitemap_links(root, domain, matches):
+    def read(url):
+        try:
+            raw, _, _, _ = _download(url, 5, domain)
+            return ElementTree.fromstring(raw)
+        except (requests.RequestException, OSError, ValueError, ElementTree.ParseError):
+            return None
+
+    root_map = read(urljoin(root, "/sitemap.xml"))
+    if root_map is None:
+        return []
+    if root_map.tag.endswith("sitemapindex"):
+        maps = [read(node.text.strip()) for node in root_map.findall("./{*}sitemap/{*}loc")[:4]
+                if node.text and on_domain(node.text.strip(), domain)]
+    else:
+        maps = [root_map]
+    return list(dict.fromkeys(node.text.strip() for sitemap in maps if sitemap is not None
+                              for node in sitemap.findall("./{*}url/{*}loc")
+                              if node.text and on_domain(node.text.strip(), domain) and matches(node.text.strip())))
 
 
 def extract_from_url(url: str, timeout: int = 8) -> str:
