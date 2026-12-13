@@ -5,7 +5,7 @@ import requests
 
 import ai_client
 import catalog_search
-from analyzer import find_matches
+from analyzer import _relevant_section, find_matches
 from app import app
 from catalog_search import parse_search_results
 
@@ -42,6 +42,12 @@ def test_matching_works_when_model_endpoint_is_down(monkeypatch):
     assert [(m["corso_estero"], m["crediti_estero"], m["similarita"]) for m in matches] == [
         ("Databases", 5, 100),
     ]
+
+
+def test_exchange_excerpt_prefers_actual_program_section_over_toc():
+    text = ("Course selection\nBSc Computer Science............... 6\n"
+            "BSc Mathematics\nLinear Algebra\nBSc Computer Science\nData Structures")
+    assert _relevant_section(text, "Computer Science", "Triennale") == "BSc Computer Science\nData Structures"
 
 
 def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
