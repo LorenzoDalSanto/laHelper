@@ -190,13 +190,15 @@ def _match(home, abroad, score, reason):
     }
 
 
-def fuzzy_matches(home_courses, abroad_courses, threshold):
+def fuzzy_matches(home_courses, abroad_courses, threshold, covered=(0, 0)):
     results = []
-    for home in home_courses:
+    for h, home in enumerate(home_courses):
         home_name = normalized(home["nome"])
         if not home_name:
             continue
-        for abroad in abroad_courses:
+        for a, abroad in enumerate(abroad_courses):
+            if h < covered[0] and a < covered[1]:
+                continue
             abroad_name = normalized(abroad["nome"])
             if not abroad_name:
                 continue
@@ -245,4 +247,5 @@ I campi casa ed estero sono gli indici, a partire da zero, degli insegnamenti ne
             continue
     if items and not valid_pair:
         return fuzzy_matches(courses_home, courses_abroad, threshold)
-    return sorted(results.values(), key=lambda match: -match["similarita"])
+    uncovered = fuzzy_matches(courses_home, courses_abroad, threshold, (len(home_sample), len(abroad_sample)))
+    return sorted([*results.values(), *uncovered], key=lambda match: -match["similarita"])

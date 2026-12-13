@@ -255,6 +255,15 @@ def test_semantic_match_rejection_is_not_overridden_by_identical_titles(monkeypa
     assert find_matches([{"nome": "Physics"}], "Home", [{"nome": "Physics"}], "Abroad", 60) == []
 
 
+def test_title_matching_only_covers_pairs_outside_the_semantic_sample(monkeypatch):
+    courses = [{"nome": "Physics"}] * 40
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: '{"matches":[]}')
+    matches = find_matches(courses + [{"nome": "Statistics"}], "Home",
+                           [{"nome": "Statistics"}, *courses], "Abroad", 100)
+    assert {m["corso_casa"] for m in matches} == {"Physics", "Statistics"}
+    assert len(matches) == 41
+
+
 @pytest.mark.parametrize("level, own", [("Triennale", "bachelor"), ("Magistrale", "master")])
 def test_discovery_keeps_catalogs_for_both_degree_levels(monkeypatch, level, own):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
