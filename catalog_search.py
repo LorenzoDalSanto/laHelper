@@ -1,4 +1,4 @@
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from time import monotonic
 import unicodedata
 from urllib.parse import unquote, urlsplit
@@ -111,7 +111,8 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                             not (is_catalog or catalog_pdf or is_subject or
                                  any(term in label for term in NAVIGATION_TERMS))):
                         continue
-                    context = f"{title} {parent_label}".strip() if subject_match(parent_label + " " + unquote(parent)) else title
+                    parent_context = f"{parent_label} {unquote(parent)}"
+                    context = f"{title} {parent_context}".strip() if subject_match(parent_context) else title
                     if is_catalog or catalog_pdf:
                         if pdf and parent_is_catalog:
                             context = f"{context} {unquote(parent)}"

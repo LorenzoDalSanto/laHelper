@@ -8,7 +8,7 @@ import ipaddress
 import os
 import re
 import socket
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, TimeoutError
 from threading import BoundedSemaphore
 from time import monotonic
 from xml.etree import ElementTree
