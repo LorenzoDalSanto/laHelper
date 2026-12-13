@@ -122,11 +122,23 @@ def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
 
 def test_verified_study_plan_fills_missing_credits(monkeypatch):
     monkeypatch.setattr("analyzer.get_completion",
-                        lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":1}]}')
+                        lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":0}]}')
     rows = extract_courses([("official plan", "Analisi matematica 1 | 12 CFU"),
                             ("overview", "Analisi matematica 1")], "Università di Padova")
     assert rows[0]["crediti"] == 12
     assert list(csv.DictReader(StringIO(courses_to_csv(rows, "Padova"))))[0]["crediti"] == "12"
+
+
+def test_missing_credits_require_same_source_and_course_code(monkeypatch):
+    primary = CatalogText("Analysis and Algebra", [
+        ("", "Analysis", "12", "AN1", ""), ("", "Algebra", "6", "ALG", ""),
+    ])
+    secondary = CatalogText("Analysis", [("", "Analysis", "9", "AN2", "")])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: """{"courses":[
+        {"nome":"Analysis","codice":"AN2","fonte":0},{"nome":"Analysis","codice":"AN1","fonte":1},
+        {"nome":"Algebra","codice":"ALG","fonte":0}]}""")
+    rows = extract_courses([("primary", primary), ("secondary", secondary)], "University")
+    assert [row["crediti"] for row in rows] == [0, 0, 6]
 
 
 def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
