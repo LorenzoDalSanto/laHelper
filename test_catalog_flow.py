@@ -16,6 +16,7 @@ from extractor import CatalogText
 @pytest.fixture(autouse=True)
 def no_live_sitemaps(monkeypatch):
     monkeypatch.setattr(catalog_search, "sitemap_links", lambda *args: [])
+    monkeypatch.setattr("analyzer.alternative_anonymous_model", lambda: "")
 
 
 def test_search_results_are_catalog_candidates_on_the_university_domain():
@@ -379,6 +380,31 @@ def test_invalid_catalog_json_retries_smaller_line_bounded_excerpt(monkeypatch):
     assert [row["nome"] for row in rows] == ["Databases"]
     assert len(prompts[1]) < len(prompts[0]) / 2
     assert prompts[1].rstrip().endswith("Catalog information")
+
+
+def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
+    ai_client._other_anonymous_model.cache_clear()
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)
+    monkeypatch.setattr(ai_client.config, "COMPLETION_MODEL", "alias")
+    monkeypatch.setattr(ai_client.requests, "get", lambda *a, **kw: SimpleNamespace(raise_for_status=lambda: None,
+                        json=lambda: [{"name": "first", "aliases": ["alias"], "tier": "anonymous"},
+                                      {"name": "paid", "tier": "paid"},
+                                      {"name": "second", "tier": "anonymous"}]))
+    monkeypatch.setattr("analyzer.alternative_anonymous_model", ai_client.alternative_anonymous_model)
+    calls = []
+
+    def complete(prompt, system, model=""):
+        calls.append(model)
+        if not model:
+            raise ai_client.CompletionPayloadError()
+        return '{"courses":[{"nome":"Databases","fonte":0}]}'
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    try:
+        assert [row["nome"] for row in extract_courses([("catalog", "Databases")], "University")] == ["Databases"]
+        assert calls == ["", "second"]
+    finally:
+        ai_client._other_anonymous_model.cache_clear()
 
 
 @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])

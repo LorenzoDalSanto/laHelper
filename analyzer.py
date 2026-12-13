@@ -7,7 +7,7 @@ import logging
 import re
 from difflib import SequenceMatcher
 
-from ai_client import CompletionUnavailable, get_completion
+from ai_client import CompletionPayloadError, CompletionUnavailable, alternative_anonymous_model, get_completion
 from catalog_search import EXCHANGE_SUBJECTS, normalized
 
 
@@ -69,8 +69,8 @@ def _fallback_extract(text):
             yield _course(m[1].strip(" -–:|"), credits=_parse_credits(m[2]))
 
 
-def _json_response(prompt, system, field):
-    raw = get_completion(prompt, system)
+def _json_response(prompt, system, field, model=""):
+    raw = get_completion(prompt, system, model) if model else get_completion(prompt, system)
     raw = re.sub(r"^\x60\x60\x60(?:json)?\s*|\s*\x60\x60\x60$", "", raw, flags=re.I)
     items = json.loads(raw)[field]
     if not isinstance(items, list):
@@ -209,7 +209,10 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                     for source, text in enumerate(excerpts_by_source[:2]))
     for attempt, (excerpt, source_indices) in enumerate(attempts, 1):
         try:
-            items = _json_response(prompt + excerpt + "\n", EXTRACT_SYSTEM, "courses")
+            model = alternative_anonymous_model() if attempt > 1 else ""
+            items = _json_response(prompt + excerpt + "\n", EXTRACT_SYSTEM, "courses", model)
+        except CompletionPayloadError:
+            continue
         except CompletionUnavailable:
             break
         except (ValueError, KeyError, TypeError) as exc:

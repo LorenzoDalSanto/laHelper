@@ -2,6 +2,7 @@
 
 import logging
 import re
+from functools import lru_cache
 from threading import Lock
 from time import monotonic, sleep
 
@@ -18,6 +19,28 @@ logger = logging.getLogger(__name__)
 
 class CompletionUnavailable(Exception):
     pass
+
+
+class CompletionPayloadError(CompletionUnavailable):
+    pass
+
+
+@lru_cache(maxsize=4)
+def _other_anonymous_model(primary):
+    try:
+        response = requests.get(config.POLLINATIONS_URL.rsplit("/", 1)[0] + "/models", timeout=4)
+        response.raise_for_status()
+        models = [item for item in response.json() if item.get("tier") == "anonymous" and item.get("name")]
+        return next((item["name"] for item in models if primary not in
+                     [item["name"], *item.get("aliases", [])]), "")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return ""
+
+
+def alternative_anonymous_model():
+    if config.COMPLETION_URL != config.POLLINATIONS_URL:
+        return ""
+    return _other_anonymous_model(config.COMPLETION_MODEL)
 
 
 def _reserve_pollinations_slot():
@@ -60,7 +83,7 @@ def _defer_retry(delay, pollinations):
         sleep(delay)
 
 
-def get_completion(prompt: str, system: str = "") -> str:
+def get_completion(prompt: str, system: str = "", model: str = "") -> str:
     if not config.COMPLETION_URL:
         raise CompletionUnavailable()
     pollinations = config.COMPLETION_URL == config.POLLINATIONS_URL
@@ -71,7 +94,7 @@ def get_completion(prompt: str, system: str = "") -> str:
             response = requests.post(
                 config.COMPLETION_URL,
                 json={
-                    "model": config.COMPLETION_MODEL,
+                    "model": model or config.COMPLETION_MODEL,
                     "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
                     "temperature": 0.1,
                     "max_tokens": 5000,
@@ -87,6 +110,8 @@ def get_completion(prompt: str, system: str = "") -> str:
             delay = _rate_limit_delay(exc.response, pollinations) if exc.response is not None else None
             status = exc.response.status_code if exc.response is not None else None
             logger.info("Risposta HTTP del modello: %s; tentativo %d", status, attempt + 1)
+            if status == 413:
+                raise CompletionPayloadError() from exc
             if delay is not None and (pollinations or not attempt):
                 _defer_retry(delay, pollinations)
             if attempt or delay is None:
@@ -94,6 +119,7 @@ def get_completion(prompt: str, system: str = "") -> str:
         except (requests.Timeout, ValueError, KeyError, TypeError, IndexError) as exc:
             logger.info("Risposta del modello assente o non valida (%s); tentativo %d", type(exc).__name__, attempt + 1)
             if attempt:
-                raise CompletionUnavailable() from exc
+                error = CompletionUnavailable if isinstance(exc, requests.Timeout) else CompletionPayloadError
+                raise error() from exc
         except requests.RequestException as exc:
             raise CompletionUnavailable() from exc
