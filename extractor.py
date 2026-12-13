@@ -11,6 +11,7 @@ from urllib.parse import urljoin, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
+from requests.adapters import HTTPAdapter
 
 try:
     import pdfplumber
@@ -23,33 +24,58 @@ except ImportError:
         _PDF_LIB = None
 
 
-def validate_public_url(url):
+def _pinned_source_url(url):
     parts = urlsplit(url)
     if (parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None
             or parts.port not in {None, 80, 443}):
         raise ValueError("Usa un URL pubblico HTTP o HTTPS")
-    addresses = socket.getaddrinfo(parts.hostname, parts.port, type=socket.SOCK_STREAM)
-    if not all(ipaddress.ip_address(address[4][0]).is_global for address in addresses):
+    hostname = parts.hostname.encode("idna").decode("ascii")
+    addresses = [ipaddress.ip_address(result[4][0])
+                 for result in socket.getaddrinfo(hostname, parts.port, type=socket.SOCK_STREAM)]
+    public_ips = [getattr(addr, "ipv4_mapped", None) or addr for addr in addresses]
+    if not public_ips or any(not addr.is_global or addr.is_multicast or addr.is_reserved for addr in public_ips):
         raise ValueError("L'indirizzo della fonte non è pubblico")
+    address = public_ips[0]
+    port_suffix = f":{parts.port}" if parts.port is not None else ""
+    ip_netloc = f"[{address}]" if address.version == 6 else str(address)
+    host = f"[{hostname}]" if ":" in hostname else hostname
+    return parts._replace(netloc=ip_netloc + port_suffix, fragment="").geturl(), host + port_suffix, hostname
+
+
+class _PinnedTLS(HTTPAdapter):
+    def __init__(self, hostname):
+        self.hostname = hostname
+        super().__init__()
+
+    def init_poolmanager(self, *args, **kwargs):
+        super().init_poolmanager(*args, server_hostname=self.hostname, assert_hostname=self.hostname, **kwargs)
 
 
 def extract_from_url(url: str, timeout: int = 8) -> str:
     """Scarica il testo di una pagina HTML pubblica o di un PDF."""
     for _ in range(4):
-        validate_public_url(url)
-        with requests.get(url, timeout=timeout, allow_redirects=False, stream=True) as resp:
-            if resp.is_redirect:
-                url = urljoin(url, resp.headers["Location"])
-                continue
-            resp.raise_for_status()
-            raw = bytearray()
-            for chunk in resp.iter_content(chunk_size=65536):
-                raw.extend(chunk)
-                if len(raw) > 10 * 1024 * 1024:
-                    raise ValueError("La fonte supera 10 MB")
-            if raw.startswith(b"%PDF") or "application/pdf" in resp.headers.get("Content-Type", ""):
-                return extract_from_pdf(io.BytesIO(raw))
-            soup = BeautifulSoup(bytes(raw), "html.parser", from_encoding=resp.encoding)
+        pinned_url, host_header, hostname = _pinned_source_url(url)
+        with requests.Session() as session:
+            session.trust_env = False
+            if pinned_url.startswith("https:"):
+                session.mount("https://", _PinnedTLS(hostname))
+            resp = session.get(pinned_url, headers={"Host": host_header}, timeout=timeout,
+                               allow_redirects=False, stream=True)
+            try:
+                if resp.is_redirect:
+                    url = urljoin(url, resp.headers["Location"])
+                    continue
+                resp.raise_for_status()
+                raw = bytearray()
+                for chunk in resp.iter_content(chunk_size=65536):
+                    raw.extend(chunk)
+                    if len(raw) > 10 * 1024 * 1024:
+                        raise ValueError("La fonte supera 10 MB")
+                if raw.startswith(b"%PDF") or "application/pdf" in resp.headers.get("Content-Type", ""):
+                    return extract_from_pdf(io.BytesIO(raw))
+                soup = BeautifulSoup(bytes(raw), "html.parser", from_encoding=resp.encoding)
+            finally:
+                resp.close()
         break
     else:
         raise ValueError("Troppi reindirizzamenti")
