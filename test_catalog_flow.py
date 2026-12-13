@@ -325,6 +325,20 @@ def test_empty_or_unusable_extraction_retries_primary_catalog(monkeypatch, initi
     assert "Admissions" in prompts[0] and "Admissions" not in prompts[1]
 
 
+def test_invalid_catalog_json_retries_smaller_line_bounded_excerpt(monkeypatch):
+    prompts = []
+
+    def complete(prompt, system):
+        prompts.append(prompt)
+        return '{"courses":' if len(prompts) == 1 else '{"courses":[{"nome":"Databases","fonte":0}]}'
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    rows = extract_courses([("catalog", "Databases\n" + "Catalog information\n" * 500)], "University")
+    assert [row["nome"] for row in rows] == ["Databases"]
+    assert len(prompts[1]) < len(prompts[0]) / 2
+    assert prompts[1].rstrip().endswith("Catalog information")
+
+
 @pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
 def test_course_csv_neutralizes_formula_cells(prefix):
     title = prefix + "1+2"

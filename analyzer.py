@@ -108,6 +108,12 @@ def _table_cycle(level):
                 level or "N/D")
 
 
+def _recovery_excerpt(text, limit=4000):
+    if len(text) <= limit:
+        return text
+    return text[:limit].rsplit("\n", 1)[0] or text[:limit]
+
+
 def _scoped_table_courses(text, program, level):
     subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
@@ -183,7 +189,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 listed_credits.setdefault(key, set()).add(course["crediti"])
     source_text = [f" {normalized(content)} " for content in excerpts_by_source]
     attempts = [(excerpts, range(len(documents)))]
-    attempts.extend((f"Fonte 0:\n{text[:12000]}", (source,))
+    attempts.extend((f"Fonte 0:\n{_recovery_excerpt(text)}", (source,))
                     for source, text in enumerate(excerpts_by_source[:2]))
     for attempt, (excerpt, source_indices) in enumerate(attempts, 1):
         try:
