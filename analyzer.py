@@ -119,6 +119,11 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
 
 """
     model_usable = False
+    listed_credits = {}
+    for _, text in documents:
+        for course in _fallback_extract(text):
+            if course["crediti"]:
+                listed_credits.setdefault(normalized(course["nome"]), set()).add(course["crediti"])
     source_text = [f" {normalized(content)} " for _, content in documents]
     attempts = [(excerpts, range(len(documents)))]
     attempts.extend((f"Fonte 0:\n{text[:12000]}", (source,))
@@ -141,8 +146,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 title = normalized(name)
                 if not title or f" {title} " not in source_text[source]:
                     continue
+                credits = _parse_credits(item.get("crediti"))
+                corroborated = listed_credits.get(title, ())
+                if not credits and len(corroborated) == 1:
+                    credits = next(iter(corroborated))
                 course = _course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
-                                 _parse_credits(item.get("crediti")), str(item.get("descrizione") or ""),
+                                 credits, str(item.get("descrizione") or ""),
                                  item.get("codice"))
                 courses[_course_key(course)] = {**course, "fonte": documents[source][0]}
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):

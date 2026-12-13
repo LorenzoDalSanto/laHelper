@@ -72,6 +72,15 @@ def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
                              "Ingegneria Informatica", "Triennale").startswith("BSc Computer Science")
 
 
+def test_verified_study_plan_fills_missing_credits(monkeypatch):
+    monkeypatch.setattr("analyzer.get_completion",
+                        lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":1}]}')
+    rows = extract_courses([("official plan", "Analisi matematica 1 | 12 CFU"),
+                            ("overview", "Analisi matematica 1")], "Università di Padova")
+    assert rows[0]["crediti"] == 12
+    assert list(csv.DictReader(StringIO(courses_to_csv(rows, "Padova"))))[0]["crediti"] == "12"
+
+
 def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
     names = {"Home University": "home.example.edu", "Abroad University": "abroad.example.edu"}
     queries = []

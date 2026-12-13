@@ -7,6 +7,10 @@ from bs4 import BeautifulSoup
 EXCHANGE_SUBJECTS = {
     "ingegneria informatica": ("Computer Engineering", "Computer Science"),
 }
+OFFICIAL_STUDY_PLANS = {
+    ("universita di padova", "ingegneria informatica", "triennale"):
+        "https://dataweb.unipd.it/data/current/corso/IN2912/percorso_formativo.pdf",
+}
 
 
 def normalized(text):
@@ -98,4 +102,9 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         return 3 * subject + 2 * catalog - 3 * guidance + 2 * pdf_catalog
 
     candidates = [item for item in results.items() if not wrong_home_level(item)]
-    return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]
+    ranked = [url for url, _ in sorted(candidates, key=rank, reverse=True)]
+    if not abroad:
+        plan = OFFICIAL_STUDY_PLANS.get(tuple(map(normalized, (name, program, level))))
+        if plan:
+            ranked = [plan, *(url for url in ranked if url != plan)]
+    return ranked[:limit]

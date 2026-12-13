@@ -6,6 +6,7 @@ Estrae testo grezzo da URL (pagine web) e da file PDF.
 import io
 import ipaddress
 import os
+import re
 import socket
 from urllib.parse import urljoin, urlsplit
 
@@ -96,12 +97,25 @@ def extract_from_pdf(file_path) -> str:
         if _PDF_LIB == "pdfplumber":
             import pdfplumber
             pages = []
+            credit_rows = []
             with pdfplumber.open(file_path) as pdf:
+                columns = None
                 for page in pdf.pages:
                     t = page.extract_text()
                     if t:
                         pages.append(t)
-            return "\n\n".join(pages).strip()
+                    if columns is not None or (t and "Nome insegnamento" in t and "CFU" in t):
+                        for table in page.extract_tables():
+                            for row in table:
+                                if "Nome insegnamento" in row and "CFU" in row:
+                                    columns = len(row), row.index("Nome insegnamento"), row.index("CFU")
+                                if columns is None or len(row) != columns[0]:
+                                    continue
+                                name = " ".join((row[columns[1]] or "").split())
+                                credits = (row[columns[2]] or "").strip()
+                                if name and re.fullmatch(r"[0-9]{1,2}(?:[.,][0-9]+)?", credits):
+                                    credit_rows.append(f"{name} | {credits} CFU")
+            return "\n\n".join(["\n".join(dict.fromkeys(credit_rows)), *pages]).strip()
 
         else:  # pypdf2
             import PyPDF2
