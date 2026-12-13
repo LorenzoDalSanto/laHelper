@@ -92,12 +92,15 @@ def _relevant_section(text, program, level):
     for i, heading in enumerate(lines):
         tokens = normalized(heading).split()
         words = set(tokens)
-        is_heading = tokens and tokens[0] in all_degrees and "..." not in heading and len(heading) <= 110
+        degree_words = words & all_degrees
+        prefixed = re.match(r"^(?:courses?|modules?|programme|program|catalogue|curriculum)\b",
+                            heading.strip(), re.I)
+        is_heading = degree_words and (tokens[0] in all_degrees or prefixed) and "..." not in heading and len(heading) <= 110
         if is_heading:
             found_heading = True
             same_subject = any(subject and subject <= words for subject in subjects)
             continuation = include and bool(words & {"year", "semester", "anno", "semestre"})
-            include = tokens[0] in degrees and (same_subject or continuation)
+            include = bool(degree_words & degrees) and (same_subject or continuation)
         if include:
             scoped.append(lines[i])
     return "\n".join(scoped) if found_heading else text

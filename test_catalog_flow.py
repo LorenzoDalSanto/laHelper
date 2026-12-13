@@ -68,6 +68,11 @@ def test_exchange_scope_does_not_fall_back_to_wrong_degree_and_keeps_later_years
     assert not extract_courses([("catalog", text)], "University", "Computer Science", "Magistrale", abroad=True)
 
 
+def test_exchange_scope_accepts_degree_after_a_catalogue_prefix():
+    text = "Courses for MSc Computing\nAdvanced Topics\nCourses for BSc Computing\nDatabases"
+    assert _relevant_section(text, "Computing", "Triennale") == "Courses for BSc Computing\nDatabases"
+
+
 def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
     monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])
