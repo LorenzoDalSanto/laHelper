@@ -73,6 +73,11 @@ def test_exchange_scope_accepts_degree_after_a_catalogue_prefix():
     assert _relevant_section(text, "Computing", "Triennale") == "Courses for BSc Computing\nDatabases"
 
 
+def test_named_degree_in_a_later_year_is_not_a_continuation():
+    text = "BSc Computing Year 1\nDatabases\nBSc Chemistry Year 2\nLab Techniques"
+    assert _relevant_section(text, "Computing", "Triennale") == "BSc Computing Year 1\nDatabases"
+
+
 def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
     monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])

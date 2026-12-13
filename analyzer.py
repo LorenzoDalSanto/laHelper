@@ -99,7 +99,10 @@ def _relevant_section(text, program, level):
         if is_heading:
             found_heading = True
             same_subject = any(subject and subject <= words for subject in subjects)
-            continuation = include and bool(words & {"year", "semester", "anno", "semestre"})
+            periods = {"year", "semester", "anno", "semestre", "first", "second", "third", "fourth"}
+            remainder = words - all_degrees - periods
+            continuation = (include and bool(words & {"year", "semester", "anno", "semestre"})
+                            and all(re.fullmatch(r"\d+(?:st|nd|rd|th)?", word) for word in remainder))
             include = bool(degree_words & degrees) and (same_subject or continuation)
         if include:
             scoped.append(lines[i])
