@@ -98,10 +98,40 @@ def _relevant_section(text, program, level):
     return "\n".join(lines[start:]) if start is not None else text
 
 
+def _official_exchange_rows(label, section):
+    if not label.startswith("https://filelist.tudelft.nl/"):
+        return []
+    lines = section.splitlines()
+    if not lines or not re.fullmatch(r"BSc Computer Science(?: and Engineering)?", lines[0].strip(), re.I):
+        return []
+    eligibility = next((line for line in lines[1:5] if line.startswith("Only available to ")), "")
+    rows = []
+    for line in lines:
+        match = re.fullmatch(r"(CSE[0-9][0-9A-Z]+)\** (.+?) BSc ([0-9]+(?:[.,][0-9]+)?) "
+                             r"[1-4](?: \((?:Fall|Spring)\))?(?: .*)?", line)
+        if not match or match[2].endswith("-"):
+            continue
+        rows.append(_course(match[2], "Triennale", credits=_parse_credits(match[3]),
+                            description=eligibility, code=match[1]))
+    return rows
+
+
 def extract_courses(documents, university_name, program="", level="", year="", abroad=False):
     courses = {}
     if not documents:
         return []
+    if abroad:
+        remaining = []
+        for label, text in documents:
+            rows = _official_exchange_rows(label, _relevant_section(text, program, level))
+            if not rows:
+                remaining.append((label, text))
+            for course in rows:
+                courses[_course_key(course)] = {**course, "fonte": label}
+        if courses:
+            for course in extract_courses(remaining, university_name, program, level, year, abroad):
+                courses.setdefault(_course_key(course), course)
+            return list(courses.values())
     excerpts_by_source = [_relevant_section(text, program, level) if abroad else text for _, text in documents]
     lengths = [min(len(text), 12000 // len(documents)) for text in excerpts_by_source]
     remaining = 12000 - sum(lengths)
