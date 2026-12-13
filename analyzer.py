@@ -86,20 +86,21 @@ def _relevant_section(text, program, level):
         return text
     lines = text.splitlines()
     all_degrees = set().union(*LEVEL_NAMES.values())
-    start = None
+    scoped = []
+    found_heading = False
+    include = False
     for i, heading in enumerate(lines):
-        if "." * 3 in heading or len(heading) > 110:
-            continue
         tokens = normalized(heading).split()
         words = set(tokens)
-        if start is not None:
-            if tokens and tokens[0] in all_degrees:
-                return "\n".join(lines[start:i])
-            continue
-        if degrees & words and any(subject <= words and len(words - subject - degrees) <= 3
-                                   for subject in subjects):
-            start = i
-    return "\n".join(lines[start:]) if start is not None else text
+        is_heading = tokens and tokens[0] in all_degrees and "..." not in heading and len(heading) <= 110
+        if is_heading:
+            found_heading = True
+            same_subject = any(subject and subject <= words for subject in subjects)
+            continuation = include and bool(words & {"year", "semester", "anno", "semestre"})
+            include = tokens[0] in degrees and (same_subject or continuation)
+        if include:
+            scoped.append(lines[i])
+    return "\n".join(scoped) if found_heading else text
 
 
 def _table_cycle(level):
@@ -144,6 +145,10 @@ def extract_courses(documents, university_name, program="", level="", year="", a
                 courses.setdefault(_course_key(course), course)
             return list(courses.values())
     excerpts_by_source = [_relevant_section(text, program, level) if abroad else text for _, text in documents]
+    documents = [document for document, excerpt in zip(documents, excerpts_by_source) if excerpt]
+    excerpts_by_source = [excerpt for excerpt in excerpts_by_source if excerpt]
+    if not documents:
+        return []
     lengths = [min(len(text), 12000 // len(documents)) for text in excerpts_by_source]
     remaining = 12000 - sum(lengths)
     for i, text in enumerate(excerpts_by_source):
@@ -175,7 +180,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
         for course in _fallback_extract(text):
             if course["crediti"]:
                 listed_credits.setdefault(normalized(course["nome"]), set()).add(course["crediti"])
-    source_text = [f" {normalized(content)} " for _, content in documents]
+    source_text = [f" {normalized(content)} " for content in excerpts_by_source]
     attempts = [(excerpts, range(len(documents)))]
     attempts.extend((f"Fonte 0:\n{text[:12000]}", (source,))
                     for source, text in enumerate(excerpts_by_source[:2]))
@@ -213,7 +218,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
             modeled_sources.update(source_indices)
         if courses:
             break
-    for source, (label, content) in enumerate(documents):
+    for source, ((label, _), content) in enumerate(zip(documents, excerpts_by_source)):
         if source not in modeled_sources:
             for course in _fallback_extract(content):
                 courses.setdefault(_course_key(course), {**course, "fonte": label})

@@ -53,6 +53,16 @@ def test_exchange_excerpt_prefers_actual_program_section_over_toc():
     assert _relevant_section(text, "Computer Science", "Triennale") == "BSc Computer Science\nData Structures"
 
 
+def test_exchange_scope_does_not_fall_back_to_wrong_degree_and_keeps_later_years(monkeypatch):
+    text = ("BSc Computer Science Year 1\nProgramming\nBSc Year 2\nDatabases\n"
+            "BSc Chemistry\nAnalytical Chemistry\nBSc Computer Science Year 3\nCompilers")
+    excerpt = _relevant_section(text, "Computer Science", "Triennale")
+    assert all(title in excerpt for title in ("Programming", "Databases", "Compilers"))
+    assert "Analytical Chemistry" not in excerpt
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: pytest.fail("Wrong degree reached the model"))
+    assert not extract_courses([("catalog", text)], "University", "Computer Science", "Magistrale", abroad=True)
+
+
 def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
     monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])
