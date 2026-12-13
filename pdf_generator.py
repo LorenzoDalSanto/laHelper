@@ -4,14 +4,19 @@ Genera un PDF con la lista dei match per il Learning Agreement.
 """
 
 from reportlab.lib.pagesizes import A4
-from reportlab.lib.styles import getSampleStyleSheet, ParagraphStyle
+from reportlab.lib.styles import ParagraphStyle
 from reportlab.lib.units import cm
 from reportlab.lib import colors
 from reportlab.platypus import (
     SimpleDocTemplate, Paragraph, Spacer, Table, TableStyle, HRFlowable
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
+from reportlab.pdfbase import pdfmetrics
+from reportlab.pdfbase.ttfonts import TTFont, TTFError
 import datetime
+from functools import lru_cache
+from pathlib import Path
+from xml.sax.saxutils import escape
 
 
 # Palette colori
@@ -22,6 +27,31 @@ GOLD       = colors.HexColor("#f59e0b")
 GRAY_LIGHT = colors.HexColor("#f1f5f9")
 GRAY_TEXT  = colors.HexColor("#475569")
 WHITE      = colors.white
+
+
+@lru_cache(maxsize=1)
+def _pdf_fonts():
+    for directory, filenames in (
+        (Path("/usr/share/fonts/truetype/dejavu"),
+         ("DejaVuSans.ttf", "DejaVuSans-Bold.ttf", "DejaVuSans-Oblique.ttf")),
+        (Path("/usr/share/fonts/truetype/liberation2"),
+         ("LiberationSans-Regular.ttf", "LiberationSans-Bold.ttf", "LiberationSans-Italic.ttf")),
+        (Path("C:/Windows/Fonts"), ("arial.ttf", "arialbd.ttf", "ariali.ttf")),
+        (Path("/System/Library/Fonts/Supplemental"), ("Arial.ttf", "Arial Bold.ttf", "Arial Italic.ttf")),
+    ):
+        names = ("LA Sans", "LA Sans Bold", "LA Sans Italic")
+        try:
+            for name, filename in zip(names[:2], filenames):
+                pdfmetrics.registerFont(TTFont(name, str(directory / filename)))
+        except (OSError, TTFError):
+            continue
+        try:
+            pdfmetrics.registerFont(TTFont(names[2], str(directory / filenames[2])))
+        except (OSError, TTFError):
+            names = (*names[:2], names[0])
+        pdfmetrics.registerFontFamily(names[0], normal=names[0], bold=names[1], italic=names[2])
+        return names
+    return "Helvetica", "Helvetica-Bold", "Helvetica-Oblique"
 
 
 def generate_pdf(matches: list[dict], university_home: str,
@@ -37,23 +67,25 @@ def generate_pdf(matches: list[dict], university_home: str,
         topMargin=2*cm, bottomMargin=2*cm,
     )
 
-    styles = getSampleStyleSheet()
+    regular, bold, italic = _pdf_fonts()
     story = []
 
     # ── Titolo ──────────────────────────────────────────────────────────────
     title_style = ParagraphStyle(
         "Title",
         fontSize=22,
+        leading=27,
         textColor=BLUE_DARK,
-        fontName="Helvetica-Bold",
+        fontName=bold,
         alignment=TA_CENTER,
         spaceAfter=6,
     )
     subtitle_style = ParagraphStyle(
         "Subtitle",
         fontSize=11,
+        leading=14,
         textColor=GRAY_TEXT,
-        fontName="Helvetica",
+        fontName=regular,
         alignment=TA_CENTER,
         spaceAfter=4,
     )
@@ -61,27 +93,27 @@ def generate_pdf(matches: list[dict], university_home: str,
         "Label",
         fontSize=9,
         textColor=GRAY_TEXT,
-        fontName="Helvetica",
+        fontName=regular,
     )
     body_style = ParagraphStyle(
         "Body",
         fontSize=9,
         textColor=colors.black,
-        fontName="Helvetica",
+        fontName=regular,
         leading=13,
     )
     section_style = ParagraphStyle(
         "Section",
         fontSize=11,
         textColor=WHITE,
-        fontName="Helvetica-Bold",
+        fontName=bold,
         backColor=BLUE_DARK,
         leftIndent=6,
         spaceAfter=0,
         spaceBefore=0,
     )
 
-    story.append(Paragraph("🎓 Erasmus Learning Agreement", title_style))
+    story.append(Paragraph("Erasmus Learning Agreement", title_style))
     story.append(Paragraph("Proposta di Corsi Sovrapponibili", subtitle_style))
     story.append(HRFlowable(width="100%", thickness=2, color=GOLD, spaceAfter=12))
 
@@ -89,9 +121,9 @@ def generate_pdf(matches: list[dict], university_home: str,
     now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     info_data = [
         [Paragraph("<b>Università di Casa</b>", label_style),
-         Paragraph(university_home, body_style)],
+         Paragraph(escape(university_home), body_style)],
         [Paragraph("<b>Università Estera</b>", label_style),
-         Paragraph(university_abroad, body_style)],
+         Paragraph(escape(university_abroad), body_style)],
         [Paragraph("<b>Data generazione</b>", label_style),
          Paragraph(now, body_style)],
         [Paragraph("<b>Totale match trovati</b>", label_style),
@@ -114,7 +146,7 @@ def generate_pdf(matches: list[dict], university_home: str,
         "Warning",
         fontSize=8,
         textColor=colors.HexColor("#92400e"),
-        fontName="Helvetica-Oblique",
+        fontName=italic,
         backColor=colors.HexColor("#fef3c7"),
         borderColor=GOLD,
         borderWidth=0.5,
@@ -122,7 +154,7 @@ def generate_pdf(matches: list[dict], university_home: str,
         leading=12,
     )
     story.append(Paragraph(
-        "⚠️  Questa è una proposta generata da intelligenza artificiale. "
+        "Questa è una proposta generata da intelligenza artificiale. "
         "Verificare sempre i match con il proprio coordinatore Erasmus e con "
         "i responsabili dei corsi prima di inviare il Learning Agreement ufficiale.",
         warning_style
@@ -139,17 +171,17 @@ def generate_pdf(matches: list[dict], university_home: str,
         # Intestazione
         header_style = ParagraphStyle(
             "Header", fontSize=8, textColor=WHITE,
-            fontName="Helvetica-Bold", alignment=TA_CENTER
+            fontName=bold, alignment=TA_CENTER
         )
         cell_style = ParagraphStyle(
-            "Cell", fontSize=8, fontName="Helvetica", leading=11
+            "Cell", fontSize=8, fontName=regular, leading=11
         )
         small_center = ParagraphStyle(
-            "SmallCenter", fontSize=8, fontName="Helvetica",
+            "SmallCenter", fontSize=8, fontName=regular,
             alignment=TA_CENTER, leading=11
         )
         moti_style = ParagraphStyle(
-            "Moti", fontSize=7.5, fontName="Helvetica-Oblique",
+            "Moti", fontSize=7.5, fontName=italic,
             textColor=GRAY_TEXT, leading=11
         )
 
@@ -174,17 +206,17 @@ def generate_pdf(matches: list[dict], university_home: str,
                 badge_color = colors.HexColor("#dc2626")
 
             badge_style = ParagraphStyle(
-                f"Badge{i}", fontSize=9, fontName="Helvetica-Bold",
+                f"Badge{i}", fontSize=9, fontName=bold,
                 textColor=badge_color, alignment=TA_CENTER
             )
 
             table_data.append([
-                Paragraph(m.get("corso_casa", ""), cell_style),
-                Paragraph(m.get("corso_estero", ""), cell_style),
+                Paragraph(escape(m.get("corso_casa", "")), cell_style),
+                Paragraph(escape(m.get("corso_estero", "")), cell_style),
                 Paragraph(str(m.get("crediti_casa", 0)), small_center),
                 Paragraph(str(m.get("crediti_estero", 0)), small_center),
                 Paragraph(f"{sim}%", badge_style),
-                Paragraph(m.get("motivazione", ""), moti_style),
+                Paragraph(escape(m.get("motivazione", "")), moti_style),
             ])
 
         match_table = Table(table_data, colWidths=col_widths, repeatRows=1)
@@ -209,7 +241,7 @@ def generate_pdf(matches: list[dict], university_home: str,
     story.append(HRFlowable(width="100%", thickness=1, color=colors.HexColor("#e2e8f0")))
     footer_style = ParagraphStyle(
         "Footer", fontSize=7.5, textColor=GRAY_TEXT,
-        fontName="Helvetica", alignment=TA_CENTER
+        fontName=regular, alignment=TA_CENTER
     )
     story.append(Spacer(1, 4))
     story.append(Paragraph(

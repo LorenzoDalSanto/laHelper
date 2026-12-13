@@ -1,101 +1,125 @@
-"""
-ai_client.py
-Astrazione multi-provider: OpenAI / Anthropic / Google Gemini
+"""Client per modelli gratuiti senza credenziali."""
 
-Fix: il client OpenAI viene costruito con un httpx.Client esplicito
-senza proxies, per evitare il crash:
-  "Client.__init__() got an unexpected keyword argument 'proxies'"
-che si verifica quando requests/httpx leggono le variabili d'ambiente
-HTTP_PROXY / HTTPS_PROXY e cercano di passarle al costruttore.
-"""
+import logging
+import re
+from functools import lru_cache
+from threading import Lock
+from time import monotonic, sleep
 
-import sys
+import requests
 
-
-def get_completion(prompt: str, system: str = "", api_key: str = "",
-                   provider: str = "openai", model: str = "gpt-4o") -> str:
-    provider = provider.lower().strip()
-    if provider == "openai":
-        return _openai(prompt, system, api_key, model)
-    elif provider == "anthropic":
-        return _anthropic(prompt, system, api_key, model)
-    elif provider in ("google", "gemini"):
-        return _google(prompt, system, api_key, model)
-    else:
-        raise ValueError(f"Provider non supportato: '{provider}'. Usa openai, anthropic o google.")
+import config
 
 
-# ── OpenAI ────────────────────────────────────────────────────────────────────
+_pollinations_lock = Lock()
+_next_pollinations_request = 0.0
+POLLINATIONS_INTERVAL = 46
+logger = logging.getLogger(__name__)
 
-def _openai(prompt: str, system: str, api_key: str, model: str) -> str:
+
+class CompletionUnavailable(Exception):
+    pass
+
+
+class CompletionPayloadError(CompletionUnavailable):
+    pass
+
+
+@lru_cache(maxsize=4)
+def _other_anonymous_model(primary):
     try:
-        from openai import OpenAI
-        import httpx
-    except ImportError:
-        raise ImportError("Pacchetto 'openai' non installato. Esegui: pip install openai httpx")
-
-    # Crea un httpx.Client esplicito senza proxies.
-    # Questo evita il bug "unexpected keyword argument 'proxies'" causato da
-    # versioni di httpx che leggono HTTP_PROXY dalle variabili d'ambiente
-    # e cercano di passarle al costruttore OpenAI.
-    http_client = httpx.Client(
-        timeout=httpx.Timeout(120.0),
-        follow_redirects=True,
-    )
-
-    client = OpenAI(api_key=api_key, http_client=http_client)
-
-    messages = []
-    if system:
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
-
-    response = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        temperature=0.2,
-        max_tokens=4096,
-    )
-    return response.choices[0].message.content.strip()
+        response = requests.get(config.POLLINATIONS_URL.rsplit("/", 1)[0] + "/models", timeout=4)
+        response.raise_for_status()
+        models = [item for item in response.json() if item.get("tier") == "anonymous" and item.get("name")]
+        return next((item["name"] for item in models if primary not in
+                     [item["name"], *item.get("aliases", [])]), "")
+    except (requests.RequestException, ValueError, TypeError, AttributeError):
+        return ""
 
 
-# ── Anthropic ─────────────────────────────────────────────────────────────────
-
-def _anthropic(prompt: str, system: str, api_key: str, model: str) -> str:
-    try:
-        import anthropic
-        import httpx
-    except ImportError:
-        raise ImportError("Pacchetto 'anthropic' non installato. Esegui: pip install anthropic httpx")
-
-    http_client = httpx.Client(
-        timeout=httpx.Timeout(120.0),
-        follow_redirects=True,
-    )
-
-    client = anthropic.Anthropic(api_key=api_key, http_client=http_client)
-    kwargs = dict(
-        model=model,
-        max_tokens=4096,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    if system:
-        kwargs["system"] = system
-
-    response = client.messages.create(**kwargs)
-    return response.content[0].text.strip()
+def alternative_anonymous_model():
+    if config.COMPLETION_URL != config.POLLINATIONS_URL:
+        return ""
+    return _other_anonymous_model(config.COMPLETION_MODEL)
 
 
-# ── Google Gemini ─────────────────────────────────────────────────────────────
+def _reserve_pollinations_slot():
+    global _next_pollinations_request
+    with _pollinations_lock:
+        delay = _next_pollinations_request - monotonic()
+        if delay > 0:
+            sleep(delay)
+        _next_pollinations_request = monotonic() + POLLINATIONS_INTERVAL
 
-def _google(prompt: str, system: str, api_key: str, model: str) -> str:
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        raise ImportError("Pacchetto 'google-generativeai' non installato. Esegui: pip install google-generativeai")
 
-    genai.configure(api_key=api_key)
-    full_prompt = f"{system}\n\n{prompt}" if system else prompt
-    gemini = genai.GenerativeModel(model)
-    response = gemini.generate_content(full_prompt)
-    return response.text.strip()
+def _rate_limit_delay(response, pollinations):
+    status = response.status_code
+    message = ""
+    if status == 402 and pollinations:
+        try:
+            error = response.json()["error"]
+            if error["code"] != "FREE_LIMIT":
+                return None
+            message = error.get("message", "")
+        except (ValueError, TypeError, KeyError):
+            return None
+    elif status != 429:
+        return None
+
+    retry_after = response.headers.get("Retry-After", "")
+    if not retry_after.isdecimal():
+        hint = re.search(r"Retry after (\d+)s", str(message), re.I)
+        retry_after = hint[1] if hint else str(POLLINATIONS_INTERVAL if pollinations else 2)
+    delay = int(retry_after)
+    return delay + 1 if delay <= 60 else None
+
+
+def _defer_retry(delay, pollinations):
+    global _next_pollinations_request
+    if pollinations:
+        with _pollinations_lock:
+            _next_pollinations_request = max(_next_pollinations_request, monotonic() + delay)
+    elif delay:
+        sleep(delay)
+
+
+def get_completion(prompt: str, system: str = "", model: str = "") -> str:
+    if not config.COMPLETION_URL:
+        raise CompletionUnavailable()
+    pollinations = config.COMPLETION_URL == config.POLLINATIONS_URL
+    for attempt in range(2):
+        if pollinations:
+            _reserve_pollinations_slot()
+        try:
+            response = requests.post(
+                config.COMPLETION_URL,
+                json={
+                    "model": model or config.COMPLETION_MODEL,
+                    "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                    "temperature": 0.1,
+                    "max_tokens": 5000,
+                },
+                timeout=(5, 30),
+            )
+            response.raise_for_status()
+            content = response.json()["choices"][0]["message"]["content"]
+            if not isinstance(content, str) or not content.strip():
+                raise ValueError("Risposta vuota")
+            return content.strip()
+        except requests.HTTPError as exc:
+            delay = _rate_limit_delay(exc.response, pollinations) if exc.response is not None else None
+            status = exc.response.status_code if exc.response is not None else None
+            logger.info("Risposta HTTP del modello: %s; tentativo %d", status, attempt + 1)
+            if status == 413:
+                raise CompletionPayloadError() from exc
+            if delay is not None and (pollinations or not attempt):
+                _defer_retry(delay, pollinations)
+            if attempt or delay is None:
+                raise CompletionUnavailable() from exc
+        except (requests.Timeout, ValueError, KeyError, TypeError, IndexError) as exc:
+            logger.info("Risposta del modello assente o non valida (%s); tentativo %d", type(exc).__name__, attempt + 1)
+            if attempt:
+                error = CompletionUnavailable if isinstance(exc, requests.Timeout) else CompletionPayloadError
+                raise error() from exc
+        except requests.RequestException as exc:
+            raise CompletionUnavailable() from exc
