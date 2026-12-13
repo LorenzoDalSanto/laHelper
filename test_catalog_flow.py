@@ -246,6 +246,14 @@ def test_extraction_does_not_restore_courses_excluded_by_model(monkeypatch, resp
     assert [course["nome"] for course in courses] == expected
 
 
+def test_empty_single_source_result_does_not_cover_unanalyzed_sources(monkeypatch):
+    responses = iter(['{"courses":[{"nome":"Invented","fonte":0}]}'] + ['{"courses":[]}'] * 2)
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    courses = extract_courses([("first", "Physics - 6 ECTS"), ("second", "History - 4 ECTS"),
+                               ("third", "Databases - 9 ECTS")], "University")
+    assert [(course["nome"], course["fonte"]) for course in courses] == [("Databases", "third")]
+
+
 @pytest.mark.parametrize("response", [
     '{"matches":[]}',
     '{"matches":[{"casa":0,"estero":0,"similarita":20,"motivazione":"Different syllabi"}]}',

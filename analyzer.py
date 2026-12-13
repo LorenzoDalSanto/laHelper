@@ -118,7 +118,7 @@ Aggiungi il campo "codice" solo se la fonte riporta il codice dell'insegnamento.
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
 """
-    model_usable = False
+    modeled_sources = set()
     listed_credits = {}
     for _, text in documents:
         for course in _fallback_extract(text):
@@ -158,11 +158,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 continue
         logger.info("Estrazione: %d righe modello, %d corsi verificati, tentativo %d",
                     len(items), len(courses), attempt)
-        model_usable = model_usable or not items or bool(courses)
+        if not items or courses:
+            modeled_sources.update(source_indices)
         if courses:
             break
-    if not model_usable:
-        for label, content in documents:
+    for source, (label, content) in enumerate(documents):
+        if source not in modeled_sources:
             for course in _fallback_extract(content):
                 courses.setdefault(_course_key(course), {**course, "fonte": label})
     return list(courses.values())
