@@ -15,6 +15,7 @@ CATALOG_TERMS = (
     "course list", "exchange students courses", "exchange courses", "courses for exchange",
     "insegnamenti", "curriculum", "program guide", "study guide", "programme guide", "onderwijsaanbod",
     "offerta formativa", "regolamento corso studi", "regolamento didattico", "course offer",
+    "study programme", "course units",
 )
 NAVIGATION_TERMS = (
     "exchange", "incoming", "international", "education", "admission", "didattica",
@@ -87,11 +88,13 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
         exchange = 6 if abroad and any(term in label for term in ("incoming", "exchange", "erasmus")) else 0
         admissions = 3 if abroad and any(term in label for term in ("admission", "application", "register")) else 0
         programme = 4 if not abroad and any(term in label for term in ("corsi di laurea", "corso di studi")) else 0
-        return rank(item) + exchange + admissions + programme
+        programme_detail = 6 if not abroad and any(term in label for term in
+                                                   ("regolamento", "cosa studio", "sito del corso")) else 0
+        return rank(item) + exchange + admissions + programme + programme_detail
 
     pool = ThreadPoolExecutor(max_workers=8)
     try:
-        for _ in range(7 if abroad else 5):
+        for _ in range(9 if abroad else 6):
             remaining = deadline - monotonic()
             if not frontier or remaining <= 0:
                 break
@@ -102,17 +105,24 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                 parent_is_catalog = any(term in normalized(unquote(parent) + " " + parent_label)
                                         for term in CATALOG_TERMS)
                 for url, title in links:
-                    label = normalized(unquote(url) + " " + title)
+                    path = unquote(urlsplit(url).path)
+                    label = normalized(path + " " + title)
+                    if any(term in label for term in ("shibboleth", "login keycloak", "contact form")):
+                        continue
                     is_catalog = any(term in label for term in CATALOG_TERMS)
                     pdf = _is_pdf(url)
                     catalog_pdf = pdf and parent_is_catalog
                     is_subject = subject_match(label)
+                    academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
+                                                                   "exchange", "incoming", "programme"))
                     if (url in visited or wrong_level((url, title)) or
                             not (is_catalog or catalog_pdf or is_subject or
                                  any(term in label for term in NAVIGATION_TERMS))):
                         continue
                     parent_context = f"{parent_label} {unquote(parent)}"
-                    context = f"{title} {parent_context}".strip() if subject_match(parent_context) else title
+                    context = title
+                    if (is_catalog or catalog_pdf or academic_link) and subject_match(parent_context):
+                        context = f"{title} {parent_context}".strip()
                     if is_catalog or catalog_pdf:
                         if pdf and parent_is_catalog:
                             context = f"{context} {unquote(parent)}"
@@ -194,13 +204,14 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
 
     def rank(item):
         url, title = item
-        text = normalized(title + " " + unquote(url))
+        text = normalized(title + " " + unquote(urlsplit(url).path))
         words = set(text.split())
         subject = max(sum(word in words for word in normalized(name).split() if len(word) > 2)
                       for name in subjects)
         catalog = any(term in text for term in CATALOG_TERMS)
         guidance = any(term in text for term in ("istruzioni", "factsheet", "research", "sostenibilita",
-                                                 "brochure", "fee exemptions", "data sheet"))
+                                                 "brochure", "fee exemptions", "data sheet", "work placement",
+                                                 "extension incoming", "sustainable development"))
         pdf_catalog = catalog and _is_pdf(url)
         exchange = abroad and "exchange" in words
         return (3 * subject + 6 * subject_match(text) + 4 * catalog - 8 * guidance +
