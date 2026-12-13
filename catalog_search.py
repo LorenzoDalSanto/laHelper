@@ -126,8 +126,11 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     if is_catalog or catalog_pdf:
                         if pdf and parent_is_catalog:
                             context = f"{context} {unquote(parent)}"
-                        if url not in results or rank((url, context)) > rank((url, results[url])):
-                            results[url] = context.strip()
+                        existing = results.get(url, "")
+                        if context and normalized(context) not in normalized(existing):
+                            results[url] = f"{context} {existing}".strip()
+                        else:
+                            results.setdefault(url, existing)
                     if not pdf:
                         if url not in next_pages or navigation_rank((url, context)) > navigation_rank((url, next_pages[url])):
                             next_pages[url] = context

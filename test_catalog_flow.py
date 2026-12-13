@@ -153,6 +153,18 @@ def test_programme_sitemap_seeds_targeted_home_catalog(monkeypatch):
     assert catalog_search.search_catalogs("Example University", "Chemical Engineering", "Triennale")[0] == plan
 
 
+def test_official_anchor_title_enriches_an_existing_generic_pdf_search_result(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    root = "https://example.edu/"
+    first, second = root + "a.pdf", root + "b.pdf"
+    html = f'<div id="web"><ol><li><a href="{first}">Study plan</a></li><li><a href="{second}">PDF</a></li></ol></div>'
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    monkeypatch.setattr(catalog_search, "catalog_links",
+                        lambda url, domain: [(second, "Study plan for Computing")] if url == root else [])
+    assert catalog_search.search_catalogs("Example University", "Computing", "Triennale")[0] == second
+
+
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")
