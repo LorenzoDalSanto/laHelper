@@ -144,16 +144,25 @@ def _covered_course_keys(prefix, rows):
     covered = {_course_key(course) for course in _fallback_extract(prefix)}
     if not rows:
         return covered
-    lines = {f" {normalized(line)} " for line in prefix.splitlines()}
+    lines = []
+    for line in prefix.splitlines():
+        amounts = re.findall(rf"(?<![\w.,])({_CREDIT_NUMBER})\s*(?:ECTS|CFU|EC)\b", line, re.I)
+        if not amounts and "|" in line:
+            amounts = [field.strip() for field in line.split("|") if re.fullmatch(_CREDIT_NUMBER, field.strip())]
+        lines.append((f" {normalized(line)} ", {_parse_credits(amount) for amount in amounts}))
     codes_by_course = {}
+    credits_by_course = {}
     for _, name, credits, code, _ in rows:
         key = name.casefold(), _parse_credits(credits)
         codes_by_course.setdefault(key, set()).add(code.casefold())
+        credits_by_course.setdefault((key[0], code.casefold()), set()).add(key[1])
     for key, codes in codes_by_course.items():
         if (*key, "") in covered and len(codes) == 1:
             covered.update((*key, code) for code in codes)
         for code in codes:
-            if code and any(f" {normalized(key[0])} " in line and f" {normalized(code)} " in line for line in lines):
+            if code and any(f" {normalized(key[0])} " in line and f" {normalized(code)} " in line
+                            and (key[1] in amounts or (not amounts and len(credits_by_course[key[0], code]) == 1))
+                            for line, amounts in lines):
                 covered.add((*key, code))
     return covered
 

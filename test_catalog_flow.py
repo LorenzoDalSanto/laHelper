@@ -515,6 +515,17 @@ def test_exchange_fallback_preserves_codes_when_checking_modeled_rows(monkeypatc
     assert [(row["nome"], row.get("codice")) for row in rows] == [("Databases", None), ("Shared title", "Core2")]
 
 
+def test_exchange_coverage_preserves_unseen_credit_variants(monkeypatch):
+    catalog = CatalogText(
+        "DB1 | Databases | 6.5 ECTS\nAlgorithms\n" + "Guide information\n" * 500,
+        [("", "Databases", "6,5", "DB1", ""), ("", "Databases", "9", "DB1", "")],
+    )
+    responses = iter(['{"courses":', '{"courses":[{"nome":"Algorithms","fonte":0}]}'])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row["crediti"]) for row in rows] == [("Algorithms", 0), ("Databases", 9)]
+
+
 def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
     ai_client._other_anonymous_model.cache_clear()
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)
