@@ -466,12 +466,13 @@ def test_successful_short_retry_preserves_unseen_fallback_rows(monkeypatch, stru
     assert "Omitted by model" not in result
 
 
-def test_unseen_exchange_fallback_rows_respect_structured_exclusion_notes(monkeypatch):
+@pytest.mark.parametrize("qualifier", ["", "visiting ", "foreign ", "incoming international "])
+def test_unseen_exchange_fallback_rows_respect_structured_exclusion_notes(monkeypatch, qualifier):
     heading = "BSc Computing"
     catalog = CatalogText(
         f"{heading}\nDatabases\n" + "Catalog information\n" * 500
         + "Restricted course | 6 CFU\nOther course | 5 CFU",
-        [(heading + "\nNot open to exchange students.", "Restricted course", "6", "RC1", "BSc")],
+        [(heading + f"\nNot open to {qualifier}exchange students.", "Restricted course", "6", "RC1", "BSc")],
     )
     responses = iter(['{"courses":', '{"courses":[{"nome":"Databases","fonte":0}]}'])
     monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
