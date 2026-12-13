@@ -224,3 +224,18 @@ def test_extraction_does_not_restore_courses_excluded_by_model(monkeypatch, resp
 def test_semantic_match_rejection_is_not_overridden_by_identical_titles(monkeypatch, response):
     monkeypatch.setattr("analyzer.get_completion", lambda *_: response)
     assert find_matches([{"nome": "Physics"}], "Home", [{"nome": "Physics"}], "Abroad", 60) == []
+
+
+@pytest.mark.parametrize("level, own", [("Triennale", "bachelor"), ("Magistrale", "master")])
+def test_discovery_keeps_catalogs_for_both_degree_levels(monkeypatch, level, own):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    html = """<div id="web"><ol>
+      <li><a href="https://example.edu/both">Bachelor and Master course catalog</a></li>
+      <li><a href="https://example.edu/bachelor">Bachelor course catalog</a></li>
+      <li><a href="https://example.edu/master">Master course catalog</a></li>
+    </ol></div>"""
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    assert catalog_search.search_catalogs("University", "", level) == [
+        "https://example.edu/both", f"https://example.edu/{own}",
+    ]

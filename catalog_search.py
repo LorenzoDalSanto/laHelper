@@ -66,10 +66,12 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         if abroad:
             return False
         words = normalized(" ".join(item)).split()
+        bachelor = any(word.startswith("triennal") or word in {"bachelor", "bsc"} for word in words)
+        master = any(word.startswith("magistral") or word in {"master", "msc"} for word in words)
         if normalized(level) in {"triennale", "bachelor"}:
-            return any(word.startswith("magistral") or word in {"master", "msc"} for word in words)
+            return master and not bachelor
         if normalized(level) in {"magistrale", "master"}:
-            return any(word.startswith("triennal") or word in {"bachelor", "bsc"} for word in words)
+            return bachelor and not master
         return False
 
     def rank(item):
