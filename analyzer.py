@@ -137,10 +137,15 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
 
 
 def courses_to_csv(courses: list[dict], university_name: str) -> str:
+    def safe_cell(value):
+        if isinstance(value, str) and value.startswith(("=", "+", "-", "@", "\t", "\r")):
+            return "'" + value
+        return value
+
     output = io.StringIO()
     writer = csv.DictWriter(output, fieldnames=FIELDS)
     writer.writeheader()
-    writer.writerows({field: c.get(field, "") for field in FIELDS} for c in courses)
+    writer.writerows({field: safe_cell(c.get(field, "")) for field in FIELDS} for c in courses)
     return output.getvalue()
 
 

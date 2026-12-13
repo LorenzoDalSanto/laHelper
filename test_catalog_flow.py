@@ -1,4 +1,5 @@
-from io import BytesIO
+import csv
+from io import BytesIO, StringIO
 from types import SimpleNamespace
 
 import requests
@@ -6,7 +7,7 @@ import pytest
 
 import ai_client
 import catalog_search
-from analyzer import _relevant_section, extract_courses, find_matches
+from analyzer import _relevant_section, courses_to_csv, extract_courses, find_matches
 from app import app
 from catalog_search import parse_search_results
 
@@ -187,3 +188,11 @@ def test_empty_or_unusable_extraction_retries_primary_catalog(monkeypatch, initi
     courses = extract_courses([("primary", "Databases"), ("secondary", "Admissions")], "University")
     assert [(c["nome"], c["fonte"]) for c in courses] == [("Databases", "primary")]
     assert "Admissions" in prompts[0] and "Admissions" not in prompts[1]
+
+
+@pytest.mark.parametrize("prefix", ["=", "+", "-", "@", "\t", "\r"])
+def test_course_csv_neutralizes_formula_cells(prefix):
+    title = prefix + "1+2"
+    rows = list(csv.DictReader(StringIO(courses_to_csv([{"nome": title, "crediti": 5}], "University"))))
+    assert rows[0]["nome"] == "'" + title
+    assert rows[0]["crediti"] == "5"
