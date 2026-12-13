@@ -45,6 +45,7 @@ def generate_pdf(matches: list[dict], university_home: str,
     title_style = ParagraphStyle(
         "Title",
         fontSize=22,
+        leading=27,
         textColor=BLUE_DARK,
         fontName="Helvetica-Bold",
         alignment=TA_CENTER,
@@ -53,6 +54,7 @@ def generate_pdf(matches: list[dict], university_home: str,
     subtitle_style = ParagraphStyle(
         "Subtitle",
         fontSize=11,
+        leading=14,
         textColor=GRAY_TEXT,
         fontName="Helvetica",
         alignment=TA_CENTER,
@@ -82,7 +84,7 @@ def generate_pdf(matches: list[dict], university_home: str,
         spaceBefore=0,
     )
 
-    story.append(Paragraph("🎓 Erasmus Learning Agreement", title_style))
+    story.append(Paragraph("Erasmus Learning Agreement", title_style))
     story.append(Paragraph("Proposta di Corsi Sovrapponibili", subtitle_style))
     story.append(HRFlowable(width="100%", thickness=2, color=GOLD, spaceAfter=12))
 
@@ -123,7 +125,7 @@ def generate_pdf(matches: list[dict], university_home: str,
         leading=12,
     )
     story.append(Paragraph(
-        "⚠️  Questa è una proposta generata da intelligenza artificiale. "
+        "Questa è una proposta generata da intelligenza artificiale. "
         "Verificare sempre i match con il proprio coordinatore Erasmus e con "
         "i responsabili dei corsi prima di inviare il Learning Agreement ufficiale.",
         warning_style
