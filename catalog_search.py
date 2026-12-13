@@ -126,7 +126,8 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
                                                                    "exchange", "incoming", "programme"))
                     if not abroad and wrong_level((url, title)):
-                        if (is_catalog or catalog_pdf) and url in results:
+                        if ((is_catalog or catalog_pdf) and url in results
+                                and _degree_levels(results[url]) != {"bachelor", "master"}):
                             results[url] = title
                         continue
                     if (url in visited or

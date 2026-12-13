@@ -193,6 +193,19 @@ def test_official_master_plan_label_overrides_bachelor_search_context(monkeypatc
     assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [bachelor]
 
 
+def test_shared_catalog_survives_an_opposite_degree_anchor(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    root = "https://example.edu/"
+    bachelor, catalog = root + "bsc-computing", root + "study-plan.pdf"
+    html = (f'<div id="web"><ol><li><a href="{bachelor}">BSc Computing</a></li>'
+            f'<li><a href="{catalog}">Computing Bachelor and Master study plan</a></li></ol></div>')
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    monkeypatch.setattr(catalog_search, "catalog_links",
+                        lambda url, domain: [(catalog, "Master study plan")] if url == bachelor else [])
+    assert catalog_search.search_catalogs("University", "Computing", "Triennale")[0] == catalog
+
+
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")
