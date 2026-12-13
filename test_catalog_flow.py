@@ -83,7 +83,8 @@ def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
         if "Università:" in prompt:
             text = '{"courses":[{"nome":"Databases","crediti":6,"fonte":0}]}'
             if "Physics" in prompt:
-                text = '{"courses":[{"nome":"Databases","crediti":6,"fonte":2}]}'
+                text = ('{"courses":[{"nome":"Databases","crediti":6,"fonte":2},'
+                        '{"nome":"Physics","crediti":5,"fonte":0},{"nome":"Statistics","crediti":4,"fonte":1}]}')
         return SimpleNamespace(raise_for_status=lambda: None,
                                json=lambda: {"choices": [{"message": {"content": text}}]})
 
@@ -204,3 +205,13 @@ def test_course_extraction_grounds_non_latin_titles(monkeypatch, title):
                         lambda *_: '{"courses":[{"nome":"' + title + '","fonte":0}]}')
     courses = extract_courses([("catalog", title.upper())], "University")
     assert [course["nome"] for course in courses] == [title]
+
+
+@pytest.mark.parametrize("response, expected", [
+    ('{"courses":[{"nome":"Databases","fonte":0}]}', ["Databases"]),
+    ('{"courses":[]}', []),
+])
+def test_extraction_does_not_restore_courses_excluded_by_model(monkeypatch, response, expected):
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: response)
+    courses = extract_courses([("catalog", "Databases"), ("ineligible", "Physics - 6 ECTS")], "University")
+    assert [course["nome"] for course in courses] == expected

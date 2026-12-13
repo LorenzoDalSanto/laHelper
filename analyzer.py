@@ -98,7 +98,7 @@ Restituisci {{"courses": [{{"nome": "...", "ciclo": "N/D", "lingua": "N/D", "cre
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
 """
-    modeled_sources = set()
+    model_usable = False
     source_text = [f" {normalized(content)} " for _, content in documents]
     primary_excerpt = f"Fonte 0:\n{excerpts_by_source[0][:12000]}"
     for attempt, (excerpt, source_count) in enumerate(((excerpts, len(documents)), (primary_excerpt, 1)), 1):
@@ -122,15 +122,15 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                               int(credits) if str(credits).isdecimal() else 0, str(item.get("descrizione") or "")),
                     "fonte": documents[source][0],
                 }
-                modeled_sources.add(source)
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 continue
         logger.info("Estrazione: %d righe modello, %d corsi verificati, tentativo %d",
                     len(items), len(courses), attempt)
+        model_usable = model_usable or not items or bool(courses)
         if courses:
             break
-    for source, (label, content) in enumerate(documents):
-        if source not in modeled_sources:
+    if not model_usable:
+        for label, content in documents:
             for course in _fallback_extract(content):
                 courses.setdefault(course["nome"].casefold(), {**course, "fonte": label})
     return list(courses.values())
