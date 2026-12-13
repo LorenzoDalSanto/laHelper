@@ -58,6 +58,17 @@ def test_split_pdf_cells_are_joined_and_incomplete_rows_are_marked(tmp_path):
     assert catalog.incomplete == {"BSc Computing"}
 
 
+def test_html_exchange_exclusion_before_table_is_preserved(monkeypatch):
+    monkeypatch.setattr(extractor, "_download", lambda *args: (
+        b"<h2>BSc Computing</h2><div><p>Not available to exchange students.</p></div>"
+        b"<table><tr><th>Course</th><th>Credits</th></tr><tr><td>Databases</td><td>6</td></tr></table>",
+        "text/html", "utf-8", "https://example.edu/catalog",
+    ))
+    assert extractor.extract_from_url("https://example.edu/catalog").rows[0][0] == (
+        "BSc Computing\nNot available to exchange students."
+    )
+
+
 def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):
     answers = iter(["93.184.216.34", "127.0.0.1"])
     resolutions = []

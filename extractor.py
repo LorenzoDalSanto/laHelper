@@ -162,7 +162,15 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
     for table in soup.select("table"):
         heading = table.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
         caption = table.find("caption")
-        context = "\n".join(node.get_text(" ", strip=True) for node in (heading, caption) if node)
+        notes = []
+        for node in table.find_all_previous(["p", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table"]):
+            if node is heading or node.name == "table":
+                break
+            note = node.get_text(" ", strip=True)
+            if re.search(r"\b(?:exchange|erasmus)\b", note, re.I):
+                notes.append(note)
+        context = "\n".join([*(node.get_text(" ", strip=True) for node in (heading, caption) if node),
+                             *reversed(notes)])
         rows = [[cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
                 for row in table.select("tr")]
         records, _, partial = _structured_table(rows, context)
