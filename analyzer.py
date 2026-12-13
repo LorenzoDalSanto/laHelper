@@ -118,8 +118,10 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
 """
     model_usable = False
     source_text = [f" {normalized(content)} " for _, content in documents]
-    primary_excerpt = f"Fonte 0:\n{excerpts_by_source[0][:12000]}"
-    for attempt, (excerpt, source_count) in enumerate(((excerpts, len(documents)), (primary_excerpt, 1)), 1):
+    attempts = [(excerpts, range(len(documents)))]
+    attempts.extend((f"Fonte 0:\n{text[:12000]}", (source,))
+                    for source, text in enumerate(excerpts_by_source[:2]))
+    for attempt, (excerpt, source_indices) in enumerate(attempts, 1):
         try:
             items = _json_response(prompt + excerpt + "\n", EXTRACT_SYSTEM, "courses")
         except CompletionUnavailable:
@@ -130,9 +132,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
         for item in items:
             try:
                 name = item["nome"].strip()
-                source = int(item["fonte"])
+                index = int(item["fonte"])
+                if not 0 <= index < len(source_indices):
+                    continue
+                source = source_indices[index]
                 title = normalized(name)
-                if not title or not 0 <= source < source_count or f" {title} " not in source_text[source]:
+                if not title or f" {title} " not in source_text[source]:
                     continue
                 course = _course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
                                  _parse_credits(item.get("crediti")), str(item.get("descrizione") or ""),

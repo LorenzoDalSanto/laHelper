@@ -260,3 +260,18 @@ def test_fallback_preserves_fractional_credits_in_csv(monkeypatch, catalog):
     assert [course["crediti"] for course in courses] == [7.5]
     exported = list(csv.DictReader(StringIO(courses_to_csv(courses, "University"))))
     assert exported[0]["crediti"] == "7.5"
+
+
+def test_extraction_tries_next_source_when_primary_is_unusable(monkeypatch):
+    prompts = []
+
+    def complete(prompt, system):
+        prompts.append(prompt)
+        if len(prompts) < 3:
+            return '{"courses":[]}'
+        return '{"courses":[{"nome":"Databases","fonte":0}]}'
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    courses = extract_courses([("primary", "Admissions"), ("secondary", "Databases")], "University")
+    assert [(c["nome"], c["fonte"]) for c in courses] == [("Databases", "secondary")]
+    assert "Admissions" not in prompts[2] and "Databases" in prompts[2]
