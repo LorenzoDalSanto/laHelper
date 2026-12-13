@@ -242,7 +242,7 @@ def _labelled_html_rows(rows, context):
             fields.append(row[code].get_text(" ", strip=True))
         for cell, label in zip(row, labels):
             if label & _LEVEL_HEADERS:
-                value = cell.get_text(" ", strip=True)
+                value = re.sub(r"^\W+|\W+$", "", cell.get_text(" ", strip=True))
                 if _DEGREE_LABEL.fullmatch(value):
                     header.append("Level")
                     fields.append(value)

@@ -78,10 +78,11 @@ def test_class_labelled_exchange_levels_filter_out_wrong_cycle(monkeypatch):
         b'<tr><td class="unit-title">Databases</td><td class="unit-credits">6</td>'
         b'<td class="unit-level">BSc</td></tr>'
         b'<tr><td class="unit-title">Advanced Databases</td><td class="unit-credits">6</td>'
-        b'<td class="unit-level">MSc</td></tr></table>',
+        b'<td class="unit-level">MSc.</td></tr></table>',
         "text/html", "utf-8", "https://example.edu/catalog",
     ))
     catalog = extractor.extract_from_url("https://example.edu/catalog")
+    assert catalog.rows[1][-1] == "MSc"
     courses = extract_courses([("Guide", catalog)], "University", "Computing", "Triennale", abroad=True)
     assert [(row["nome"], row["ciclo"]) for row in courses] == [("Databases", "Triennale")]
 
