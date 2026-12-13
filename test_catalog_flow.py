@@ -548,8 +548,11 @@ def test_unseen_exchange_fallback_ignores_other_degree_exclusions(monkeypatch):
     "Not available online. Exchange students may enroll.",
     "Not available online, but exchange students may enroll.",
     "Not available online for exchange students.",
+    "Not open to students except exchange students.",
+    "Not open to other than exchange students.",
+    "Not open to only visiting exchange students.",
 ])
-def test_exchange_notes_do_not_treat_online_restrictions_as_exclusions(monkeypatch, note):
+def test_exchange_notes_do_not_treat_other_restrictions_as_exclusions(monkeypatch, note):
     catalog = CatalogText("BSc Computing", [("BSc Computing\n" + note, "Databases", "6", "DB1", "BSc")])
     monkeypatch.setattr("analyzer.get_completion", lambda *_: pytest.fail("Eligible structured row lost"))
     rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)

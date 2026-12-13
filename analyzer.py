@@ -135,7 +135,8 @@ def _home_excerpt(text):
 
 
 def _exchange_excluded(notes):
-    audience = r"(?:[^\W\d_]{1,20}\s+){0,2}(?:exchange|erasmus)(?: students?)?"
+    qualifier = r"(?!(?:except|only|other\s+than)\b)[^\W\d_]{1,20}"
+    audience = rf"(?:{qualifier}\s+){{0,2}}(?:exchange|erasmus)(?: students?)?"
     restriction = rf"\b(?:not (?:available|open)|unavailable) (?:to|for) {audience}\b"
     return any(re.search(restriction, clause, re.I) for clause in re.split(r"[.!?;\n]", notes))
 
