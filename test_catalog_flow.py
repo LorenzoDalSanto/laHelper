@@ -78,6 +78,14 @@ def test_named_degree_in_a_later_year_is_not_a_continuation():
     assert _relevant_section(text, "Computing", "Triennale") == "BSc Computing Year 1\nDatabases"
 
 
+def test_last_catalog_heading_does_not_inherit_other_degrees_credit_summaries():
+    text = CatalogText("BSc Chemistry\nChemical Analysis\nBSc Computing\nDatabases", [
+        ("BSc Chemistry", "Chemical Analysis", "7", "", "BSc"),
+        ("BSc Computing", "Databases", "6", "", "BSc"),
+    ])
+    assert _relevant_section(text, "Computing", "Triennale") == "BSc Computing\nDatabases"
+
+
 def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
     monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])

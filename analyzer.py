@@ -84,7 +84,7 @@ def _relevant_section(text, program, level):
     degrees = LEVEL_NAMES.get(normalized(level), set())
     if not any(subjects) or not degrees:
         return text
-    lines = text.splitlines()
+    lines = getattr(text, "original", text).splitlines()
     all_degrees = set().union(*LEVEL_NAMES.values())
     scoped = []
     found_heading = False

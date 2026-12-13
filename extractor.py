@@ -185,6 +185,7 @@ class CatalogText(str):
     def __new__(cls, text, rows, incomplete=()):
         rendered = "\n".join(dict.fromkeys(f"{name} | {credits} CFU" for _, name, credits, _, _ in rows))
         instance = super().__new__(cls, "\n\n".join(part for part in (text, rendered) if part))
+        instance.original = text
         instance.rows = rows
         instance.incomplete = incomplete
         return instance
