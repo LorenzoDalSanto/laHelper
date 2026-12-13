@@ -1,0 +1,79 @@
+import re
+import unicodedata
+from urllib.parse import urlsplit
+
+import requests
+from bs4 import BeautifulSoup
+
+def normalized(text):
+    text = unicodedata.normalize("NFKD", text.lower())
+    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
+
+
+def parse_search_results(html, domain=""):
+    soup = BeautifulSoup(html, "html.parser")
+    results = {}
+    for link in soup.select("#web ol li > a[href], .Algo .sw-Card__title > a[href]"):
+        url = link["href"]
+        parts = urlsplit(url)
+        host = parts.hostname or ""
+        if parts.scheme not in {"http", "https"} or not host:
+            continue
+        if domain and host != domain and not host.endswith("." + domain):
+            continue
+        results.setdefault(url, link.get_text(" ", strip=True))
+    return list(results.items())
+
+
+def university_domain(name):
+    response = requests.get("https://api.ror.org/v2/organizations", params={"query": name}, timeout=8)
+    response.raise_for_status()
+    for organization in response.json().get("items", []):
+        if any(normalized(n["value"]) == normalized(name) for n in organization["names"]):
+            for link in organization["links"]:
+                if link["type"] == "website":
+                    return (urlsplit(link["value"]).hostname or "").removeprefix("www.")
+    return ""
+
+
+def search_catalogs(name, program, level, year="", abroad=False, limit=4):
+    try:
+        domain = university_domain(name)
+    except (requests.RequestException, ValueError, KeyError):
+        domain = ""
+
+    reference = f"site:{domain}" if domain else f'"{name}"'
+    if abroad:
+        search_level = {"Triennale": "Bachelor", "Magistrale": "Master"}.get(level, level)
+        queries = [f"{reference} {program} {search_level} exchange course catalog", f"{reference} exchange courses"]
+    else:
+        terms = "piano di studi insegnamenti" if level in {"Triennale", "Magistrale"} else "course catalog study plan"
+        queries = [f"{reference} {program} {terms} {level}"]
+
+    results = {}
+    for query in queries:
+        try:
+            response = requests.get("https://search.yahoo.co.jp/search", params={"p": " ".join(query.split())},
+                                    timeout=10)
+            response.raise_for_status()
+            for url, title in parse_search_results(response.text, domain):
+                results.setdefault(url, title)
+        except (requests.RequestException, ValueError):
+            continue
+
+    def rank(item):
+        url, title = item
+        text = normalized(title + " " + url)
+        subject = sum(word in text.split() for word in normalized(program).split() if len(word) > 2)
+        catalog = any(term in text for term in (
+            "piano di studi", "study plan", "course catalog", "course list", "exchange students courses",
+            "insegnamenti", "curriculum",
+        ))
+        wrong_level = not abroad and (
+            (normalized(level) in {"triennale", "bachelor"} and ("magistral" in text or "master" in text))
+            or (normalized(level) in {"magistrale", "master"} and ("triennal" in text or "bachelor" in text))
+        )
+        guidance = any(term in text for term in ("istruzioni", "factsheet", "research"))
+        return 3 * subject + 2 * catalog - 5 * wrong_level - 3 * guidance
+
+    return [url for url, _ in sorted(results.items(), key=rank, reverse=True)[:limit]]

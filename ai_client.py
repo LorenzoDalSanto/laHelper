@@ -1,101 +1,51 @@
-"""
-ai_client.py
-Astrazione multi-provider: OpenAI / Anthropic / Google Gemini
+"""Client per modelli gratuiti senza credenziali."""
 
-Fix: il client OpenAI viene costruito con un httpx.Client esplicito
-senza proxies, per evitare il crash:
-  "Client.__init__() got an unexpected keyword argument 'proxies'"
-che si verifica quando requests/httpx leggono le variabili d'ambiente
-HTTP_PROXY / HTTPS_PROXY e cercano di passarle al costruttore.
-"""
+from threading import Lock
+from time import monotonic, sleep
 
-import sys
+import requests
+
+import config
 
 
-def get_completion(prompt: str, system: str = "", api_key: str = "",
-                   provider: str = "openai", model: str = "gpt-4o") -> str:
-    provider = provider.lower().strip()
-    if provider == "openai":
-        return _openai(prompt, system, api_key, model)
-    elif provider == "anthropic":
-        return _anthropic(prompt, system, api_key, model)
-    elif provider in ("google", "gemini"):
-        return _google(prompt, system, api_key, model)
-    else:
-        raise ValueError(f"Provider non supportato: '{provider}'. Usa openai, anthropic o google.")
+_pollinations_lock = Lock()
+_next_pollinations_request = 0.0
+POLLINATIONS_INTERVAL = 46
 
 
-# ── OpenAI ────────────────────────────────────────────────────────────────────
+class CompletionUnavailable(Exception):
+    pass
 
-def _openai(prompt: str, system: str, api_key: str, model: str) -> str:
+
+def _reserve_pollinations_slot():
+    global _next_pollinations_request
+    with _pollinations_lock:
+        delay = _next_pollinations_request - monotonic()
+        if delay > 0:
+            sleep(delay)
+        _next_pollinations_request = monotonic() + POLLINATIONS_INTERVAL
+
+
+def get_completion(prompt: str, system: str = "") -> str:
+    if not config.COMPLETION_URL:
+        raise CompletionUnavailable()
+    if config.COMPLETION_URL == config.POLLINATIONS_URL:
+        _reserve_pollinations_slot()
     try:
-        from openai import OpenAI
-        import httpx
-    except ImportError:
-        raise ImportError("Pacchetto 'openai' non installato. Esegui: pip install openai httpx")
-
-    # Crea un httpx.Client esplicito senza proxies.
-    # Questo evita il bug "unexpected keyword argument 'proxies'" causato da
-    # versioni di httpx che leggono HTTP_PROXY dalle variabili d'ambiente
-    # e cercano di passarle al costruttore OpenAI.
-    http_client = httpx.Client(
-        timeout=httpx.Timeout(120.0),
-        follow_redirects=True,
-    )
-
-    client = OpenAI(api_key=api_key, http_client=http_client)
-
-    messages = []
-    if system:
-        messages.append({"role": "system", "content": system})
-    messages.append({"role": "user", "content": prompt})
-
-    response = client.chat.completions.create(
-        model=model,
-        messages=messages,
-        temperature=0.2,
-        max_tokens=4096,
-    )
-    return response.choices[0].message.content.strip()
-
-
-# ── Anthropic ─────────────────────────────────────────────────────────────────
-
-def _anthropic(prompt: str, system: str, api_key: str, model: str) -> str:
-    try:
-        import anthropic
-        import httpx
-    except ImportError:
-        raise ImportError("Pacchetto 'anthropic' non installato. Esegui: pip install anthropic httpx")
-
-    http_client = httpx.Client(
-        timeout=httpx.Timeout(120.0),
-        follow_redirects=True,
-    )
-
-    client = anthropic.Anthropic(api_key=api_key, http_client=http_client)
-    kwargs = dict(
-        model=model,
-        max_tokens=4096,
-        messages=[{"role": "user", "content": prompt}],
-    )
-    if system:
-        kwargs["system"] = system
-
-    response = client.messages.create(**kwargs)
-    return response.content[0].text.strip()
-
-
-# ── Google Gemini ─────────────────────────────────────────────────────────────
-
-def _google(prompt: str, system: str, api_key: str, model: str) -> str:
-    try:
-        import google.generativeai as genai
-    except ImportError:
-        raise ImportError("Pacchetto 'google-generativeai' non installato. Esegui: pip install google-generativeai")
-
-    genai.configure(api_key=api_key)
-    full_prompt = f"{system}\n\n{prompt}" if system else prompt
-    gemini = genai.GenerativeModel(model)
-    response = gemini.generate_content(full_prompt)
-    return response.text.strip()
+        response = requests.post(
+            config.COMPLETION_URL,
+            json={
+                "model": config.COMPLETION_MODEL,
+                "messages": [{"role": "system", "content": system}, {"role": "user", "content": prompt}],
+                "temperature": 0.1,
+                "max_tokens": 5000,
+            },
+            timeout=(5, 30),
+        )
+        response.raise_for_status()
+        content = response.json()["choices"][0]["message"]["content"]
+        if not isinstance(content, str) or not content.strip():
+            raise ValueError("Risposta vuota")
+        return content.strip()
+    except (requests.RequestException, ValueError, KeyError, TypeError, IndexError) as exc:
+        raise CompletionUnavailable() from exc

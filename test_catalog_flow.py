@@ -1,0 +1,132 @@
+from io import BytesIO
+from types import SimpleNamespace
+
+import requests
+
+import ai_client
+import catalog_search
+from analyzer import find_matches
+from app import app
+from catalog_search import parse_search_results
+
+
+def test_search_results_are_catalog_candidates_on_the_university_domain():
+    html = """
+    <div id="web"><ol>
+      <li><a href="https://courses.example.edu/catalog">Course catalogue</a></li>
+      <li><a href="https://courses.example.edu/catalog">Duplicate</a></li>
+      <li><a href="https://example.edu.other.org/">Impostor</a></li>
+      <li><a href="/more">Next</a></li>
+    </ol></div>
+    <div class="Algo"><div class="sw-Card__title">
+      <a href="https://example.edu/study-plan">Study plan</a>
+    </div></div>
+    <a href="https://example.edu/outside">Not a result</a>
+    """
+    assert parse_search_results(html, "example.edu") == [
+        ("https://courses.example.edu/catalog", "Course catalogue"),
+        ("https://example.edu/study-plan", "Study plan"),
+    ]
+
+
+def test_matching_works_when_model_endpoint_is_down(monkeypatch):
+    def unavailable(*args, **kwargs):
+        raise requests.Timeout()
+
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", "http://model.example")
+    monkeypatch.setattr(ai_client.requests, "post", unavailable)
+    matches = find_matches(
+        [{"nome": "Datábases", "crediti": 6}], "Home",
+        [{"nome": "Databases", "crediti": 5}, {"nome": "Physics"}], "Abroad", 60,
+    )
+    assert [(m["corso_estero"], m["crediti_estero"], m["similarita"]) for m in matches] == [
+        ("Databases", 5, 100),
+    ]
+
+
+def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
+    names = {"Home University": "home.example.edu", "Abroad University": "abroad.example.edu"}
+    queries = []
+    model_calls = []
+
+    def search_response(url, *, params, **kwargs):
+        if "ror.org" in url:
+            name = params["query"]
+            return SimpleNamespace(raise_for_status=lambda: None, json=lambda: {"items": [{
+                "names": [{"value": name}],
+                "links": [{"type": "website", "value": f"https://{names[name]}"}],
+            }]})
+        query = params["p"]
+        queries.append(query)
+        domain = query.split()[0].removeprefix("site:")
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               text=f'<div id="web"><ol><li><a href="https://{domain}/catalog">Catalog</a></li></ol></div>')
+
+    def completion_response(url, *, json, **kwargs):
+        assert "headers" not in kwargs
+        prompt = json["messages"][-1]["content"]
+        model_calls.append(prompt)
+        text = '{"matches":[{"casa":0,"estero":0,"similarita":91,"motivazione":"SQL in both"}]}'
+        if "Università:" in prompt:
+            text = '{"courses":[{"nome":"Databases","crediti":6,"fonte":0}]}'
+            if "Physics" in prompt:
+                text = '{"courses":[{"nome":"Databases","crediti":6,"fonte":2}]}'
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               json=lambda: {"choices": [{"message": {"content": text}}]})
+
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", "http://model.example")
+    monkeypatch.setattr(catalog_search.requests, "get", search_response)
+    monkeypatch.setattr(ai_client.requests, "post", completion_response)
+    monkeypatch.setattr("app.extract_from_url", lambda url: "Catalog\nDatabases")
+    monkeypatch.setattr("app.OUTPUT_DIR", str(tmp_path))
+    monkeypatch.setattr("app.UPLOAD_DIR", str(tmp_path))
+    client = app.test_client()
+    assert client.get("/api/config").json == {"threshold": 60}
+    session_id = client.post("/api/session/new", json={}).json["session_id"]
+
+    def post(route, **fields):
+        response = client.post(f"/api/{route}", json={"session_id": session_id, **fields})
+        assert response.status_code == 200, response.get_data(as_text=True)
+        return response.json
+
+    home = post("university/add", name="Home University", type="home",
+                program="Computing", level="Triennale", year="2")["university_id"]
+    abroad = post("university/add", name="Abroad University", type="abroad")["university_id"]
+
+    assert post("analyze", university_id=home)["discovered_sources"] == ["https://home.example.edu/catalog"]
+    assert post("analyze", university_id=abroad)["course_count"] == 1
+    post("source/add_text", university_id=abroad, text="Physics - 5 ECTS")
+    assert client.post("/api/source/upload_file", data={
+        "session_id": session_id, "university_id": abroad,
+        "file": (BytesIO(b"Statistics - 4 ECTS"), "courses.txt"),
+    }).status_code == 200
+    assert post("analyze", university_id=abroad)["course_count"] == 3
+    assert any("Computing piano di studi insegnamenti Triennale" in query for query in queries)
+    assert any("Computing Bachelor exchange" in query for query in queries)
+    assert any("anno: 2" in prompt for prompt in model_calls)
+    assert any("Databases" in prompt for prompt in model_calls)
+
+    matches = post("match", home_id=home, abroad_id=abroad)
+    assert matches["match_count"] == 1
+    assert matches["matches"][0]["corso_estero"] == "Databases"
+    pdf = client.post("/api/match/download_pdf", json={"session_id": session_id, "match_key": matches["match_key"]})
+    assert pdf.status_code == 200
+    assert pdf.data.startswith(b"%PDF")
+
+
+def test_anonymous_endpoint_respects_its_free_rate_limit(monkeypatch):
+    now = [100.0]
+    calls = []
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)
+    monkeypatch.setattr(ai_client, "_next_pollinations_request", 0)
+    monkeypatch.setattr(ai_client, "monotonic", lambda: now[0])
+    monkeypatch.setattr(ai_client, "sleep", lambda delay: now.__setitem__(0, now[0] + delay))
+
+    def complete(*args, **kwargs):
+        calls.append(now[0])
+        return SimpleNamespace(raise_for_status=lambda: None,
+                               json=lambda: {"choices": [{"message": {"content": "OK"}}]})
+
+    monkeypatch.setattr(ai_client.requests, "post", complete)
+    assert ai_client.get_completion("One") == ai_client.get_completion("Two") == "OK"
+    assert calls == [100, 146]

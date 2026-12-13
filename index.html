@@ -71,15 +71,6 @@
     align-items: center;
     gap: .75rem;
   }
-  #api-status-dot {
-    width: 10px; height: 10px;
-    border-radius: 50%;
-    background: var(--muted);
-    transition: background .3s;
-  }
-  #api-status-dot.ok  { background: #22c55e; box-shadow: 0 0 8px #22c55e88; }
-  #api-status-dot.err { background: var(--red); }
-  #api-status-text { font-size: .75rem; color: var(--muted); }
 
   /* ── Layout ──────────────────────────────────────────────────── */
   .app-layout {
@@ -188,7 +179,7 @@
 
   /* ── Forms ───────────────────────────────────────────────────── */
   label { font-size: .82rem; font-weight: 600; color: var(--navy); display: block; margin-bottom: .35rem; }
-  input[type=text], input[type=password], input[type=url], select {
+  input[type=text], input[type=number], input[type=url], select, textarea {
     width: 100%;
     padding: .6rem .85rem;
     border: 1.5px solid var(--border);
@@ -201,7 +192,7 @@
     transition: border-color .2s;
     margin-bottom: .85rem;
   }
-  input:focus, select:focus { border-color: var(--sky); }
+  input:focus, select:focus, textarea:focus { border-color: var(--sky); }
   .input-row { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; }
   .input-row-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 1rem; }
 
@@ -545,8 +536,7 @@
   <div class="logo">Erasmus <span>LA</span> Helper</div>
   <div class="tagline">Learning Agreement Assistant per studenti Erasmus</div>
   <div class="header-right">
-    <div id="api-status-dot"></div>
-    <span id="api-status-text">Config non verificata</span>
+    <span class="tagline">Nessuna chiave richiesta</span>
   </div>
 </header>
 
@@ -555,57 +545,22 @@
   <!-- ── Sidebar ─────────────────────────────────────────────────────── -->
   <nav class="sidebar">
     <button class="step-btn active" data-step="0" onclick="goStep(0)">
-      <span class="num">1</span> Configurazione
+      <span class="num">1</span> Università
     </button>
     <button class="step-btn" data-step="1" onclick="goStep(1)">
-      <span class="num">2</span> Università
+      <span class="num">2</span> Cataloghi
     </button>
     <button class="step-btn" data-step="2" onclick="goStep(2)">
-      <span class="num">3</span> Analisi Corsi
-    </button>
-    <button class="step-btn" data-step="3" onclick="goStep(3)">
-      <span class="num">4</span> Match LA
+      <span class="num">3</span> Match LA
     </button>
   </nav>
 
   <!-- ── Main ────────────────────────────────────────────────────────── -->
   <main>
 
-    <!-- ===== STEP 0: CONFIG ===== -->
     <div class="panel active" id="panel-0">
-      <h1 class="page-title">⚙️ Configurazione</h1>
-      <p class="page-sub">Inserisci la tua API key e scegli il provider AI da usare per l'analisi dei corsi.</p>
-
-      <div class="card">
-        <div class="card-title"><span class="icon">🔑</span> API Key</div>
-        <label>Provider AI</label>
-        <div class="pill-select" id="provider-pills">
-          <button class="pill selected" data-val="openai" onclick="selectProvider('openai')">OpenAI</button>
-          <button class="pill" data-val="anthropic" onclick="selectProvider('anthropic')">Anthropic</button>
-          <button class="pill" data-val="google" onclick="selectProvider('google')">Google Gemini</button>
-        </div>
-        <label>API Key</label>
-        <input type="password" id="cfg-apikey" placeholder="sk-... oppure la tua chiave" />
-        <label>Modello</label>
-        <input type="text" id="cfg-model" value="gpt-4o" placeholder="es. gpt-4o, claude-sonnet-4-6, gemini-1.5-pro" />
-        <label>Soglia similarità match (%)</label>
-        <input type="text" id="cfg-threshold" value="60" placeholder="0-100" />
-        <div class="alert alert-info">
-          💡 La tua API key non viene salvata sul server e rimane nel browser per tutta la sessione.
-          Puoi anche impostarla in <code>config.py</code> per averla già pronta all'avvio.
-        </div>
-        <button class="btn btn-primary" onclick="saveConfig()">✅ Salva e verifica</button>
-      </div>
-
-      <div class="step-nav">
-        <button class="btn btn-primary" onclick="goStep(1)">Avanti: Università →</button>
-      </div>
-    </div>
-
-    <!-- ===== STEP 1: UNIVERSITÀ ===== -->
-    <div class="panel" id="panel-1">
-      <h1 class="page-title">🏛️ Gestione Università</h1>
-      <p class="page-sub">Aggiungi la tua università di casa e quelle estere che ti interessano. Per ogni ateneo inserisci i link ai cataloghi corsi o carica i PDF.</p>
+      <h1 class="page-title">🏛️ Università e percorso di studio</h1>
+      <p class="page-sub">Aggiungi il tuo ateneo, il tuo corso di laurea e le destinazioni Erasmus. Cercheremo i cataloghi e confronteremo gli insegnamenti per te. Puoi integrare la ricerca con link, PDF o testo.</p>
 
       <div id="uni-grid" class="uni-grid">
         <!-- Cards generate dinamicamente -->
@@ -615,44 +570,44 @@
       </button>
 
       <div class="step-nav">
-        <button class="btn btn-ghost" onclick="goStep(0)">← Indietro</button>
-        <button class="btn btn-primary" onclick="goStep(2)">Avanti: Analisi corsi →</button>
+        <button class="btn btn-primary" id="btn-run-all" onclick="runAll()">Cerca e confronta i corsi →</button>
       </div>
     </div>
 
-    <!-- ===== STEP 2: ANALISI ===== -->
-    <div class="panel" id="panel-2">
-      <h1 class="page-title">🔍 Analisi Corsi</h1>
-      <p class="page-sub">Avvia l'analisi AI per estrarre i cataloghi corsi. Ogni università verrà analizzata separatamente.</p>
+    <div class="panel" id="panel-1">
+      <h1 class="page-title">🔍 Cataloghi dei corsi</h1>
+      <p class="page-sub">Controlla gli insegnamenti e le fonti trovate. Il modello gratuito ha un limite di frequenza: la ricerca e il confronto possono richiedere qualche minuto. Se manca un catalogo, aggiungi una fonte e riprova.</p>
+      <div id="run-progress" role="status"></div>
 
       <div id="analyze-list">
         <!-- Cards per ogni università -->
       </div>
 
       <div class="step-nav">
-        <button class="btn btn-ghost" onclick="goStep(1)">← Indietro</button>
-        <button class="btn btn-primary" onclick="goStep(3)">Avanti: Confronto LA →</button>
+        <button class="btn btn-ghost" onclick="goStep(0)">← Università</button>
+        <button class="btn btn-primary" onclick="goStep(2)">Risultati del confronto →</button>
       </div>
     </div>
 
-    <!-- ===== STEP 3: MATCH ===== -->
-    <div class="panel" id="panel-3">
+    <div class="panel" id="panel-2">
       <h1 class="page-title">🎯 Match Learning Agreement</h1>
-      <p class="page-sub">Seleziona la tua università di casa e una estera: l'AI identificherà i corsi sovrapponibili per il tuo LA.</p>
+      <p class="page-sub">Scegli una destinazione per vedere le corrispondenze suggerite. Verifica programmi, crediti e accesso ai corsi con il tuo coordinatore Erasmus.</p>
 
       <div class="card">
         <div class="card-title"><span class="icon">🔀</span> Selezione Confronto</div>
         <div class="pair-row">
           <div>
             <label>Università di Casa</label>
-            <select id="match-home" class="pair-select"></select>
+            <select id="match-home" class="pair-select" onchange="showSelectedMatch()"></select>
           </div>
           <div style="font-size:1.4rem;color:var(--muted);padding-top:1.4rem;">⇆</div>
           <div>
             <label>Università Estera</label>
-            <select id="match-abroad" class="pair-select"></select>
+            <select id="match-abroad" class="pair-select" onchange="showSelectedMatch()"></select>
           </div>
         </div>
+        <label for="cfg-threshold">Soglia di similarità (%)</label>
+        <input type="number" id="cfg-threshold" value="60" min="0" max="100" />
         <button class="btn btn-primary" id="btn-match" onclick="runMatch()">
           🔍 Trova Match
         </button>
@@ -668,13 +623,23 @@
 <div class="modal-overlay" id="add-uni-modal">
   <div class="modal">
     <div class="modal-title">➕ Aggiungi Università</div>
-    <label>Nome dell'università</label>
+    <label for="new-uni-name">Nome dell'università</label>
     <input type="text" id="new-uni-name" placeholder="es. Politecnico di Milano" />
     <label>Tipo</label>
     <div class="pill-select" id="uni-type-pills">
       <button class="pill selected" data-val="home" onclick="selectUniType('home')">🏠 Università di Casa</button>
       <button class="pill" data-val="abroad" onclick="selectUniType('abroad')">✈️ Università Estera</button>
     </div>
+    <label for="new-uni-program" id="new-uni-program-label">Corso di laurea</label>
+    <input type="text" id="new-uni-program" placeholder="es. Ingegneria Informatica" />
+    <label for="new-uni-level">Livello</label>
+    <select id="new-uni-level">
+      <option value="">Seleziona il livello</option>
+      <option value="Triennale">Triennale / Bachelor</option>
+      <option value="Magistrale">Magistrale / Master</option>
+    </select>
+    <label for="new-uni-year">Anno di corso (facoltativo)</label>
+    <input type="number" id="new-uni-year" min="1" max="7" />
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal('add-uni-modal')">Annulla</button>
       <button class="btn btn-primary" onclick="addUniversity()">Aggiungi</button>
@@ -690,6 +655,7 @@
     <div class="source-tabs">
       <button class="tab-btn active" onclick="switchSrcTab('url')">🔗 URL</button>
       <button class="tab-btn" onclick="switchSrcTab('file')">📄 PDF / File</button>
+      <button class="tab-btn" onclick="switchSrcTab('text')">Testo</button>
     </div>
     <div class="tab-content active" id="src-tab-url">
       <label>Link alla pagina corsi</label>
@@ -701,6 +667,10 @@
         <input type="file" id="src-file-input" accept=".pdf,.txt,.md,.csv" onchange="handleFileSelect()" />
         <div id="file-drop-label">📂 Clicca per selezionare un file (PDF, TXT, MD, CSV)</div>
       </div>
+    </div>
+    <div class="tab-content" id="src-tab-text">
+      <label for="src-text-input">Incolla l'elenco degli insegnamenti</label>
+      <textarea id="src-text-input" maxlength="28000" rows="6"></textarea>
     </div>
     <div class="modal-footer">
       <button class="btn btn-ghost" onclick="closeModal('add-source-modal')">Annulla</button>
@@ -718,20 +688,16 @@
 // ═══════════════════════════════════════════════════════════════
 const state = {
   sessionId: null,
-  apiKey: "",
-  provider: "openai",
-  model: "gpt-4o",
-  threshold: 60,
-  universities: {},   // id -> {name, type, sources:[], courses:[], analyzed:bool}
+  universities: {},
+  matches: {},
+  running: false,
   currentMatchKey: null,
-  currentMatches: [],
-  currentMatchHome: null,
   currentMatchAbroad: null,
   srcTab: "url",
   newUniType: "home",
 };
 
-const API = "http://localhost:5050/api";
+const API = "/api";
 
 // ═══════════════════════════════════════════════════════════════
 //  INIT
@@ -751,17 +717,7 @@ async function init() {
   try {
     const r = await fetch(`${API}/config`);
     const d = await r.json();
-    if (d.has_key) {
-      state.apiKey   = d.api_key; // mascherata, sarà sovrascritta se l'utente inserisce
-      document.getElementById("cfg-apikey").placeholder = "Key caricata da config.py (" + d.api_key + ")";
-    }
-    selectProvider(d.provider || "openai");
-    document.getElementById("cfg-model").value     = d.model     || "gpt-4o";
-    document.getElementById("cfg-threshold").value = d.threshold || "60";
-    state.model     = d.model     || "gpt-4o";
-    state.threshold = d.threshold || 60;
-    state.provider  = d.provider  || "openai";
-    if (d.has_key) updateApiStatus(true);
+    document.getElementById("cfg-threshold").value = d.threshold ?? 60;
   } catch(e) {}
 }
 
@@ -777,40 +733,9 @@ function goStep(n) {
   document.querySelector(`[data-step="${n}"]`).classList.add("active");
   currentStep = n;
 
-  if (n === 1) renderUniGrid();
-  if (n === 2) renderAnalyzeList();
-  if (n === 3) renderMatchStep();
-}
-
-// ═══════════════════════════════════════════════════════════════
-//  CONFIG
-// ═══════════════════════════════════════════════════════════════
-function selectProvider(val) {
-  state.provider = val;
-  document.querySelectorAll("#provider-pills .pill").forEach(p => {
-    p.classList.toggle("selected", p.dataset.val === val);
-  });
-  const modelDefaults = { openai: "gpt-4o", anthropic: "claude-sonnet-4-6", google: "gemini-1.5-pro" };
-  if (!document.getElementById("cfg-model").value || document.getElementById("cfg-model").value === document.getElementById("cfg-model").defaultValue) {
-    document.getElementById("cfg-model").value = modelDefaults[val] || "gpt-4o";
-  }
-}
-
-function saveConfig() {
-  const keyInput = document.getElementById("cfg-apikey").value.trim();
-  if (keyInput) state.apiKey = keyInput;
-  state.model     = document.getElementById("cfg-model").value.trim() || "gpt-4o";
-  state.threshold = parseInt(document.getElementById("cfg-threshold").value) || 60;
-  const hasKey = !!state.apiKey;
-  updateApiStatus(hasKey);
-  showToast(hasKey ? "✅ Configurazione salvata" : "⚠️ Nessuna API key inserita", hasKey ? "ok" : "warn");
-}
-
-function updateApiStatus(ok) {
-  const dot  = document.getElementById("api-status-dot");
-  const text = document.getElementById("api-status-text");
-  dot.className  = ok ? "ok" : "err";
-  text.textContent = ok ? `${state.provider} · ${state.model}` : "API key mancante";
+  if (n === 0) renderUniGrid();
+  if (n === 1) renderAnalyzeList();
+  if (n === 2) renderMatchStep();
 }
 
 // ═══════════════════════════════════════════════════════════════
@@ -818,28 +743,47 @@ function updateApiStatus(ok) {
 // ═══════════════════════════════════════════════════════════════
 function selectUniType(val) {
   state.newUniType = val;
+  document.getElementById("new-uni-program-label").textContent =
+    val === "home" ? "Corso di laurea" : "Area disciplinare (facoltativa)";
   document.querySelectorAll("#uni-type-pills .pill").forEach(p => {
     p.classList.toggle("selected", p.dataset.val === val);
   });
 }
 
 function openAddUniModal() {
+  if (state.running) return;
   document.getElementById("new-uni-name").value = "";
-  selectUniType("home");
+  document.getElementById("new-uni-program").value = "";
+  document.getElementById("new-uni-level").value = "";
+  document.getElementById("new-uni-year").value = "";
+  selectUniType(Object.values(state.universities).some(u => u.type === "home") ? "abroad" : "home");
   document.getElementById("add-uni-modal").classList.add("open");
   setTimeout(() => document.getElementById("new-uni-name").focus(), 100);
 }
 
 async function addUniversity() {
+  if (!state.sessionId || state.running) return;
   const name = document.getElementById("new-uni-name").value.trim();
   if (!name) { showToast("Inserisci il nome dell'università", "warn"); return; }
 
-  const r = await fetchAPI("/university/add", { session_id: state.sessionId, name });
+  const type = state.newUniType;
+  const program = document.getElementById("new-uni-program").value.trim();
+  const level = document.getElementById("new-uni-level").value;
+  const yearField = document.getElementById("new-uni-year");
+  if (!yearField.reportValidity()) return;
+  const year = yearField.value;
+  if (type === "home" && (!program || !level)) {
+    showToast("Indica il corso di laurea e il livello del tuo ateneo", "warn"); return;
+  }
+  if (type === "home" && Object.values(state.universities).some(u => u.type === "home")) {
+    showToast("Puoi aggiungere un solo ateneo di casa", "warn"); return;
+  }
+  const r = await fetchAPI("/university/add", { session_id: state.sessionId, name, type, program, level, year });
   if (r.error) { showToast(r.error, "err"); return; }
 
   state.universities[r.university_id] = {
-    id: r.university_id, name, type: state.newUniType,
-    sources: [], courses: [], analyzed: false,
+    id: r.university_id, name, type, program, level, year,
+    sources: [], discovered: [], courses: [], analyzed: false,
   };
   closeModal("add-uni-modal");
   renderUniGrid();
@@ -856,8 +800,9 @@ function renderUniGrid() {
       <div class="uni-card-header">
         <div>
           <div class="uni-name">${esc(u.name)}</div>
+          <div class="uni-stats">${esc([u.program, u.level, u.year && `Anno ${u.year}`].filter(Boolean).join(" · "))}</div>
           <div class="uni-stats">
-            <span class="stat"><strong>${u.sources.length}</strong> fonti</span>
+            <span class="stat"><strong>${u.sources.length}</strong> fonti aggiunte</span>
             <span class="stat"><strong>${u.courses.length}</strong> corsi</span>
           </div>
         </div>
@@ -893,6 +838,7 @@ function renderSourceItems(u) {
 }
 
 async function removeUniversity(uid) {
+  if (state.running) return;
   await fetchAPI("/university/remove", { session_id: state.sessionId, university_id: uid });
   delete state.universities[uid];
   renderUniGrid();
@@ -905,11 +851,13 @@ let currentSrcUniId = null;
 let selectedFile    = null;
 
 function openAddSourceModal(uid) {
+  if (state.running) return;
   currentSrcUniId = uid;
   selectedFile    = null;
   document.getElementById("src-uni-id").value = uid;
   document.getElementById("src-url-input").value = "";
   document.getElementById("src-file-input").value = "";
+  document.getElementById("src-text-input").value = "";
   document.getElementById("file-drop-label").textContent = "📂 Clicca per selezionare un file (PDF, TXT, MD, CSV)";
   switchSrcTab("url");
   document.getElementById("add-source-modal").classList.add("open");
@@ -918,10 +866,11 @@ function openAddSourceModal(uid) {
 function switchSrcTab(tab) {
   state.srcTab = tab;
   document.querySelectorAll(".source-tabs .tab-btn").forEach((b, i) => {
-    b.classList.toggle("active", (i === 0 && tab === "url") || (i === 1 && tab === "file"));
+    b.classList.toggle("active", tab === ["url", "file", "text"][i]);
   });
   document.getElementById("src-tab-url").classList.toggle("active", tab === "url");
   document.getElementById("src-tab-file").classList.toggle("active", tab === "file");
+  document.getElementById("src-tab-text").classList.toggle("active", tab === "text");
 }
 
 function handleFileSelect() {
@@ -948,6 +897,11 @@ async function addSource() {
       if (r.error) { showToast(r.error, "err"); return; }
       state.universities[uid].sources.push({ type: "url", value: url, label: url });
 
+    } else if (state.srcTab === "text") {
+      const text = document.getElementById("src-text-input").value.trim();
+      const r = await fetchAPI("/source/add_text", { session_id: state.sessionId, university_id: uid, text });
+      if (r.error) { showToast(r.error, "err"); return; }
+      state.universities[uid].sources.push({ type: "text", label: r.label });
     } else {
       if (!selectedFile) { showToast("Seleziona un file", "warn"); return; }
       const fd = new FormData();
@@ -970,6 +924,7 @@ async function addSource() {
 }
 
 async function removeSource(uid, index) {
+  if (state.running) return;
   await fetchAPI("/source/remove", { session_id: state.sessionId, university_id: uid, index });
   state.universities[uid].sources.splice(index, 1);
   document.getElementById(`src-list-${uid}`).innerHTML = renderSourceItems(state.universities[uid]);
@@ -995,17 +950,20 @@ function renderAnalyzeList() {
             <span>${u.type === "home" ? "🏠" : "✈️"}</span> ${esc(u.name)}
             ${u.analyzed ? '<span class="uni-badge badge-analyzed" style="margin-left:.5rem">✓ Analizzata</span>' : ""}
           </div>
-          <div style="font-size:.78rem;color:var(--muted);margin-top:.2rem">${u.sources.length} fonti · ${u.courses.length} corsi estratti</div>
+          <div style="font-size:.78rem;color:var(--muted);margin-top:.2rem">${u.sources.length} fonti aggiunte · ${u.discovered.length} fonti trovate · ${u.courses.length} corsi estratti</div>
         </div>
         <div style="display:flex;gap:.5rem">
-          <button class="btn btn-primary btn-sm" id="btn-analyze-${u.id}" onclick="analyzeUniversity('${u.id}')">
-            🔍 Analizza
+          <button class="btn btn-primary btn-sm" ${state.running || u.loading ? "disabled" : ""} onclick="analyzeUniversity('${u.id}')">
+            ${u.loading ? "Ricerca in corso…" : "🔍 Cerca e analizza"}
           </button>
           ${u.analyzed ? `<button class="btn btn-ghost btn-sm" onclick="downloadCsv('${u.id}')">⬇️ CSV</button>` : ""}
         </div>
       </div>
 
-      <div id="analyze-progress-${u.id}"></div>
+      ${u.warning ? `<div class="alert alert-warn">${esc(u.warning)}</div>` : ""}
+      ${u.discovered.length ? `<details><summary>Fonti trovate automaticamente</summary><ul class="source-list">
+        ${u.discovered.map(url => `<li class="source-item"><a class="src-label" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${esc(url)}</a></li>`).join("")}
+      </ul></details>` : ""}
       <div id="analyze-courses-${u.id}">
         ${u.courses.length ? renderCoursesTable(u.courses) : ""}
       </div>
@@ -1015,57 +973,48 @@ function renderAnalyzeList() {
 
 async function analyzeUniversity(uid) {
   const u = state.universities[uid];
-  if (!u.sources.length) { showToast("Aggiungi almeno una fonte prima di analizzare", "warn"); return; }
+  if (!u || u.loading) return;
+  u.loading = true;
+  u.warning = "";
+  renderAnalyzeList();
+  const r = await fetchAPI("/analyze", { session_id: state.sessionId, university_id: uid });
+  u.loading = false;
+  u.warning = r.error || r.warning;
+  u.courses = r.courses || [];
+  u.discovered = r.discovered_sources || [];
+  u.analyzed = !!u.courses.length;
+  for (const key of Object.keys(state.matches)) {
+    if (key.split("+").includes(uid)) delete state.matches[key];
+  }
+  renderAnalyzeList();
+}
 
-  const btn = document.getElementById(`btn-analyze-${uid}`);
-  const prog = document.getElementById(`analyze-progress-${uid}`);
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Analisi AI in corso...';
-  prog.innerHTML = `
-    <div class="alert alert-info">⏳ L'AI sta analizzando le fonti di <strong>${esc(u.name)}</strong>. Potrebbe richiedere qualche minuto…</div>
-    <div class="progress-bar-wrap"><div class="progress-bar" style="width:30%;animation:none" id="pbar-${uid}"></div></div>
-  `;
-  // Simula avanzamento
-  let pct = 30;
-  const pbar = document.getElementById(`pbar-${uid}`);
-  const pInt = setInterval(() => { pct = Math.min(pct + 5, 90); if(pbar) pbar.style.width = pct + "%"; }, 1200);
-
+async function runAll() {
+  const unis = Object.values(state.universities);
+  const home = unis.find(u => u.type === "home");
+  const destinations = unis.filter(u => u.type === "abroad");
+  if (!home || !destinations.length) {
+    showToast("Aggiungi l'ateneo di casa e almeno una destinazione", "warn"); return;
+  }
+  if (state.running || unis.some(u => u.loading)) return;
+  state.running = true;
+  const button = document.getElementById("btn-run-all");
+  const progress = document.getElementById("run-progress");
+  button.disabled = true;
+  goStep(1);
+  progress.textContent = "Ricerca dei cataloghi in corso…";
   try {
-    const r = await fetchAPI("/analyze", {
-      session_id:    state.sessionId,
-      university_id: uid,
-      api_key:       state.apiKey,
-      provider:      state.provider,
-      model:         state.model,
-    });
-
-    clearInterval(pInt);
-
-    if (r.error) {
-      prog.innerHTML = `<div class="alert alert-err">❌ ${esc(r.error)}</div>`;
-      return;
+    for (const university of [home, ...destinations]) await analyzeUniversity(university.id);
+    progress.textContent = "Confronto degli insegnamenti in corso…";
+    for (const destination of destinations) {
+      if (home.analyzed && destination.analyzed) await requestMatch(home.id, destination.id);
     }
-
-    u.courses  = r.courses;
-    u.analyzed = true;
-    if(pbar) pbar.style.width = "100%";
-
-    prog.innerHTML = `<div class="alert alert-ok">✅ Estratti <strong>${r.course_count}</strong> corsi da ${esc(u.name)}</div>`;
-    document.getElementById(`analyze-courses-${uid}`).innerHTML = renderCoursesTable(u.courses);
-
-    // Aggiorna pulsante CSV
-    const card = document.getElementById(`analyze-card-${uid}`);
-    const btnWrap = card.querySelector('[style*="display:flex;gap:.5rem"]');
-    if (!btnWrap.querySelector(".btn-ghost")) {
-      btnWrap.insertAdjacentHTML("beforeend", `<button class="btn btn-ghost btn-sm" onclick="downloadCsv('${uid}')">⬇️ CSV</button>`);
-    }
-
-  } catch(e) {
-    clearInterval(pInt);
-    prog.innerHTML = `<div class="alert alert-err">❌ Errore: ${esc(e.message)}</div>`;
   } finally {
-    btn.disabled  = false;
-    btn.innerHTML = "🔄 Ri-analizza";
+    state.running = false;
+    button.disabled = false;
+    progress.textContent = "";
+    if (home.analyzed && destinations.some(u => u.analyzed)) goStep(2);
+    else renderAnalyzeList();
   }
 }
 
@@ -1122,72 +1071,65 @@ function renderMatchStep() {
   const homeSelect   = document.getElementById("match-home");
   const abroadSelect = document.getElementById("match-abroad");
 
-  homeSelect.innerHTML   = unis.map(u => `<option value="${u.id}">${esc(u.name)} ${u.analyzed ? "✓" : "⚠ non analizzata"}</option>`).join("") || "<option>Nessuna università</option>";
-  abroadSelect.innerHTML = unis.map(u => `<option value="${u.id}">${esc(u.name)} ${u.analyzed ? "✓" : "⚠ non analizzata"}</option>`).join("") || "<option>Nessuna università</option>";
-
-  // Preseleziona home/abroad
-  const homeUni   = unis.find(u => u.type === "home");
-  const abroadUni = unis.find(u => u.type === "abroad");
-  if (homeUni)   homeSelect.value   = homeUni.id;
-  if (abroadUni) abroadSelect.value = abroadUni.id;
+  const options = type => unis.filter(u => u.type === type)
+    .map(u => `<option value="${u.id}">${esc(u.name)}${u.analyzed ? "" : " (catalogo mancante)"}</option>`).join("")
+    || '<option value="">Nessuna università</option>';
+  homeSelect.innerHTML = options("home");
+  abroadSelect.innerHTML = options("abroad");
+  const destination = unis.find(u => u.type === "abroad" && u.analyzed);
+  if (destination) abroadSelect.value = destination.id;
+  showSelectedMatch();
 }
 
-async function runMatch() {
-  const homeId   = document.getElementById("match-home").value;
-  const abroadId = document.getElementById("match-abroad").value;
-  if (!homeId || !abroadId) { showToast("Seleziona entrambe le università", "warn"); return; }
-  if (homeId === abroadId) { showToast("Seleziona due università diverse", "warn"); return; }
+function selectedPair() {
+  return [document.getElementById("match-home").value, document.getElementById("match-abroad").value];
+}
 
-  const homeUni   = state.universities[homeId];
-  const abroadUni = state.universities[abroadId];
-  if (!homeUni?.analyzed) { showToast(`Analizza prima i corsi di "${homeUni?.name}"`, "warn"); return; }
-  if (!abroadUni?.analyzed) { showToast(`Analizza prima i corsi di "${abroadUni?.name}"`, "warn"); return; }
+async function requestMatch(homeId, abroadId) {
+  const threshold = Number(document.getElementById("cfg-threshold").value || 60);
+  const r = await fetchAPI("/match", {
+    session_id: state.sessionId, home_id: homeId, abroad_id: abroadId, threshold,
+  });
+  state.matches[`${homeId}+${abroadId}`] = { ...r, threshold };
+}
 
-  const btn = document.getElementById("btn-match");
-  btn.disabled = true;
-  btn.innerHTML = '<span class="spinner"></span> Confronto AI in corso...';
-
+function showSelectedMatch() {
+  const [homeId, abroadId] = selectedPair();
+  const r = state.matches[`${homeId}+${abroadId}`];
   const results = document.getElementById("match-results");
-  results.innerHTML = `<div class="alert alert-info">⏳ L'AI sta cercando corsi sovrapponibili tra <strong>${esc(homeUni.name)}</strong> e <strong>${esc(abroadUni.name)}</strong>…</div>`;
-
-  try {
-    const r = await fetchAPI("/match", {
-      session_id:  state.sessionId,
-      home_id:     homeId,
-      abroad_id:   abroadId,
-      api_key:     state.apiKey,
-      provider:    state.provider,
-      model:       state.model,
-      threshold:   state.threshold,
-    });
-
-    if (r.error) {
-      results.innerHTML = `<div class="alert alert-err">❌ ${esc(r.error)}</div>`;
-      return;
-    }
-
-    state.currentMatchKey    = r.match_key;
-    state.currentMatches     = r.matches;
-    state.currentMatchHome   = homeUni.name;
-    state.currentMatchAbroad = abroadUni.name;
-
-    if (!r.matches.length) {
-      results.innerHTML = `<div class="alert alert-warn">⚠️ Nessun match trovato con soglia ${state.threshold}%. Prova ad abbassare la soglia in Configurazione.</div>`;
-      return;
-    }
-
+  state.currentMatchKey = r?.match_key;
+  state.currentMatchAbroad = state.universities[abroadId]?.name;
+  if (!r) {
+    results.innerHTML = "";
+  } else if (r.error) {
+    results.innerHTML = `<div class="alert alert-err">${esc(r.error)}</div>`;
+  } else if (!r.matches.length) {
+    results.innerHTML = `<div class="alert alert-warn">Nessuna corrispondenza con soglia ${r.threshold}%. Puoi cambiare la soglia e riprovare.</div>`;
+  } else {
     results.innerHTML = `
       <div class="alert alert-ok">✅ Trovati <strong>${r.match_count}</strong> corsi sovrapponibili — ordinati per similarità</div>
       <div style="display:flex;justify-content:flex-end;margin-bottom:1rem">
         <button class="btn btn-gold" onclick="downloadPdf()">📄 Scarica PDF Learning Agreement</button>
       </div>
       <div id="matches-list">
-        ${r.matches.map(renderMatchCard(homeUni.name, abroadUni.name)).join("")}
+        ${r.matches.map(renderMatchCard(state.universities[homeId].name, state.currentMatchAbroad)).join("")}
       </div>
     `;
+  }
+}
 
-  } catch(e) {
-    results.innerHTML = `<div class="alert alert-err">❌ Errore: ${esc(e.message)}</div>`;
+async function runMatch() {
+  const [homeId, abroadId] = selectedPair();
+  if (!state.universities[homeId]?.analyzed || !state.universities[abroadId]?.analyzed) {
+    showToast("Prima cerca e analizza il catalogo di entrambi gli atenei", "warn"); return;
+  }
+  if (state.running || !document.getElementById("cfg-threshold").reportValidity()) return;
+  const btn = document.getElementById("btn-match");
+  btn.disabled = true;
+  btn.textContent = "Confronto in corso…";
+  try {
+    await requestMatch(homeId, abroadId);
+    showSelectedMatch();
   } finally {
     btn.disabled = false;
     btn.innerHTML = "🔍 Trova Match";
@@ -1282,8 +1224,6 @@ document.querySelectorAll(".modal-overlay").forEach(o => {
 // Enter key in modals
 document.getElementById("new-uni-name").addEventListener("keydown", e => { if (e.key === "Enter") addUniversity(); });
 document.getElementById("src-url-input").addEventListener("keydown", e => { if (e.key === "Enter") addSource(); });
-document.getElementById("cfg-apikey").addEventListener("keydown", e => { if (e.key === "Enter") saveConfig(); });
-
 init();
 </script>
 </body>

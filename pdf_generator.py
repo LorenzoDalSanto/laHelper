@@ -12,6 +12,7 @@ from reportlab.platypus import (
 )
 from reportlab.lib.enums import TA_LEFT, TA_CENTER
 import datetime
+from xml.sax.saxutils import escape
 
 
 # Palette colori
@@ -89,9 +90,9 @@ def generate_pdf(matches: list[dict], university_home: str,
     now = datetime.datetime.now().strftime("%d/%m/%Y %H:%M")
     info_data = [
         [Paragraph("<b>Università di Casa</b>", label_style),
-         Paragraph(university_home, body_style)],
+         Paragraph(escape(university_home), body_style)],
         [Paragraph("<b>Università Estera</b>", label_style),
-         Paragraph(university_abroad, body_style)],
+         Paragraph(escape(university_abroad), body_style)],
         [Paragraph("<b>Data generazione</b>", label_style),
          Paragraph(now, body_style)],
         [Paragraph("<b>Totale match trovati</b>", label_style),
@@ -179,12 +180,12 @@ def generate_pdf(matches: list[dict], university_home: str,
             )
 
             table_data.append([
-                Paragraph(m.get("corso_casa", ""), cell_style),
-                Paragraph(m.get("corso_estero", ""), cell_style),
+                Paragraph(escape(m.get("corso_casa", "")), cell_style),
+                Paragraph(escape(m.get("corso_estero", "")), cell_style),
                 Paragraph(str(m.get("crediti_casa", 0)), small_center),
                 Paragraph(str(m.get("crediti_estero", 0)), small_center),
                 Paragraph(f"{sim}%", badge_style),
-                Paragraph(m.get("motivazione", ""), moti_style),
+                Paragraph(escape(m.get("motivazione", "")), moti_style),
             ])
 
         match_table = Table(table_data, colWidths=col_widths, repeatRows=1)

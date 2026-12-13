@@ -45,7 +45,6 @@ ok(f"Python {sys.version.split()[0]} — OK")
 # lxml NON incluso: usa html.parser built-in, zero dipendenze C
 REQUIRED = {
     "flask":        "flask>=3.0",
-    "httpx":        "httpx>=0.27",
     "flask_cors":   "flask-cors>=4.0",
     "requests":     "requests>=2.28",
     "bs4":          "beautifulsoup4>=4.12",
@@ -55,25 +54,14 @@ REQUIRED = {
 
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
 
-# Rileva provider AI da config.py
+# Rileva la porta da config.py
 try:
     import importlib.util as _ilu
     _s = _ilu.spec_from_file_location("_cfg", os.path.join(BASE_DIR, "config.py"))
     _c = _ilu.module_from_spec(_s); _s.loader.exec_module(_c)
-    _provider = getattr(_c, "API_PROVIDER", "openai").lower()
-    HAS_KEY   = getattr(_c, "API_KEY", "") not in ("", "INSERISCI_QUI_LA_TUA_API_KEY")
     PORT      = getattr(_c, "SERVER_PORT", 5050)
 except Exception:
-    _provider = "openai"; HAS_KEY = False; PORT = 5050
-
-if _provider == "openai":
-    REQUIRED["openai"] = "openai>=1.10"
-elif _provider == "anthropic":
-    REQUIRED["anthropic"] = "anthropic>=0.20"
-elif _provider in ("google", "gemini"):
-    REQUIRED["google.generativeai"] = "google-generativeai>=0.5"
-else:
-    REQUIRED["openai"] = "openai>=1.10"
+    PORT = 5050
 
 # Installa mancanti
 missing = [pkg for mod, pkg in REQUIRED.items() if not __import__("importlib").util.find_spec(mod)]
@@ -142,17 +130,9 @@ step("Apertura del browser...")
 webbrowser.open(URL)
 ok("Browser aperto!")
 
-key_line = (
-    f"{YELLOW}⚠  API KEY non configurata — vai allo Step 1 nell'app{RESET}"
-    if not HAS_KEY else
-    f"{GREEN}✓  API Key trovata in config.py{RESET}"
-)
-
 print(f"""
 {BLUE}{'─'*54}{RESET}
   {BOLD}App in esecuzione su:{RESET}  {GREEN}{URL}{RESET}
-{'─'*54}
-  {key_line}
 {'─'*54}
 
   Premi  {BOLD}Ctrl + C{RESET}  per fermare il server e chiudere.

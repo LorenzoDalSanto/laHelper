@@ -3,8 +3,12 @@ extractor.py
 Estrae testo grezzo da URL (pagine web) e da file PDF.
 """
 
+import io
+import ipaddress
 import os
-import re
+import socket
+from urllib.parse import urljoin, urlsplit
+
 import requests
 from bs4 import BeautifulSoup
 
@@ -19,35 +23,45 @@ except ImportError:
         _PDF_LIB = None
 
 
-HEADERS = {
-    "User-Agent": (
-        "Mozilla/5.0 (Windows NT 10.0; Win64; x64) "
-        "AppleWebKit/537.36 (KHTML, like Gecko) "
-        "Chrome/124.0 Safari/537.36"
-    )
-}
+def validate_public_url(url):
+    parts = urlsplit(url)
+    if (parts.scheme not in {"http", "https"} or not parts.hostname or parts.username is not None
+            or parts.port not in {None, 80, 443}):
+        raise ValueError("Usa un URL pubblico HTTP o HTTPS")
+    addresses = socket.getaddrinfo(parts.hostname, parts.port, type=socket.SOCK_STREAM)
+    if not all(ipaddress.ip_address(address[4][0]).is_global for address in addresses):
+        raise ValueError("L'indirizzo della fonte non è pubblico")
 
 
-def extract_from_url(url: str, timeout: int = 20) -> str:
-    """Scarica una pagina web e restituisce il testo pulito."""
-    try:
-        resp = requests.get(url, headers=HEADERS, timeout=timeout)
-        resp.raise_for_status()
-        soup = BeautifulSoup(resp.text, "html.parser")
+def extract_from_url(url: str, timeout: int = 8) -> str:
+    """Scarica il testo di una pagina HTML pubblica o di un PDF."""
+    for _ in range(4):
+        validate_public_url(url)
+        with requests.get(url, timeout=timeout, allow_redirects=False, stream=True) as resp:
+            if resp.is_redirect:
+                url = urljoin(url, resp.headers["Location"])
+                continue
+            resp.raise_for_status()
+            raw = bytearray()
+            for chunk in resp.iter_content(chunk_size=65536):
+                raw.extend(chunk)
+                if len(raw) > 10 * 1024 * 1024:
+                    raise ValueError("La fonte supera 10 MB")
+            if raw.startswith(b"%PDF") or "application/pdf" in resp.headers.get("Content-Type", ""):
+                return extract_from_pdf(io.BytesIO(raw))
+            soup = BeautifulSoup(bytes(raw), "html.parser", from_encoding=resp.encoding)
+        break
+    else:
+        raise ValueError("Troppi reindirizzamenti")
 
-        # Rimuovi script, stili, navigazione
-        for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
-            tag.decompose()
-
-        text = soup.get_text(separator="\n")
-        # Riduci righe vuote consecutive
-        text = re.sub(r"\n{3,}", "\n\n", text)
-        return text.strip()
-    except Exception as e:
-        return f"[ERRORE nel recupero dell'URL: {e}]"
+    for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
+        tag.decompose()
+    for row in soup.select("tr"):
+        row.replace_with(" | ".join(cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])))
+    return "\n".join(soup.stripped_strings)
 
 
-def extract_from_pdf(file_path: str) -> str:
+def extract_from_pdf(file_path) -> str:
     """Estrae il testo da un file PDF."""
     if _PDF_LIB is None:
         return "[ERRORE: nessuna libreria PDF disponibile. Installa pdfplumber o PyPDF2]"
@@ -66,16 +80,15 @@ def extract_from_pdf(file_path: str) -> str:
         else:  # pypdf2
             import PyPDF2
             pages = []
-            with open(file_path, "rb") as f:
-                reader = PyPDF2.PdfReader(f)
-                for page in reader.pages:
-                    t = page.extract_text()
-                    if t:
-                        pages.append(t)
+            reader = PyPDF2.PdfReader(file_path)
+            for page in reader.pages:
+                t = page.extract_text()
+                if t:
+                    pages.append(t)
             return "\n\n".join(pages).strip()
 
     except Exception as e:
-        return f"[ERRORE nella lettura del PDF: {e}]"
+        raise ValueError("Impossibile leggere il PDF") from e
 
 
 def extract_from_file(file_path: str) -> str:

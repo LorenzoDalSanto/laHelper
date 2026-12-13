@@ -4,33 +4,20 @@ Server Flask — backend dell'applicazione Erasmus LA Helper.
 """
 
 import os
-import json
 import uuid
-import csv
 import io
 import traceback
+from concurrent.futures import ThreadPoolExecutor
+import requests
 from flask import Flask, request, jsonify, send_file, send_from_directory
 from flask_cors import CORS
 from werkzeug.utils import secure_filename
 
 from extractor import extract_from_url, extract_from_file
 from analyzer  import extract_courses, courses_to_csv, find_matches
+from catalog_search import search_catalogs
+from config import MATCH_THRESHOLD, SERVER_PORT
 from pdf_generator import generate_pdf
-
-# Carica la config
-try:
-    import config
-    DEFAULT_API_KEY  = getattr(config, "API_KEY",      "")
-    DEFAULT_PROVIDER = getattr(config, "API_PROVIDER", "openai")
-    DEFAULT_MODEL    = getattr(config, "API_MODEL",    "gpt-4o")
-    DEFAULT_THRESHOLD = getattr(config, "MATCH_THRESHOLD", 60)
-    SERVER_PORT      = getattr(config, "SERVER_PORT",  5050)
-except ImportError:
-    DEFAULT_API_KEY  = ""
-    DEFAULT_PROVIDER = "openai"
-    DEFAULT_MODEL    = "gpt-4o"
-    DEFAULT_THRESHOLD = 60
-    SERVER_PORT      = 5050
 
 # ── App setup ────────────────────────────────────────────────────────────────
 
@@ -82,13 +69,7 @@ def static_files(filename):
 
 @app.route("/api/config", methods=["GET"])
 def get_config():
-    return jsonify({
-        "api_key":   DEFAULT_API_KEY[:6] + "***" if DEFAULT_API_KEY else "",
-        "provider":  DEFAULT_PROVIDER,
-        "model":     DEFAULT_MODEL,
-        "threshold": DEFAULT_THRESHOLD,
-        "has_key":   bool(DEFAULT_API_KEY and DEFAULT_API_KEY != "INSERISCI_QUI_LA_TUA_API_KEY"),
-    })
+    return jsonify({"threshold": MATCH_THRESHOLD})
 
 
 # ── API: Sessione ────────────────────────────────────────────────────────────
@@ -111,10 +92,17 @@ def add_university():
         return jsonify({"error": "Nome università obbligatorio"}), 400
 
     sess = get_session(sid)
+    role = data.get("type", "home")
+    if role not in {"home", "abroad"}:
+        return jsonify({"error": "Tipo di università non valido"}), 400
     uid  = str(uuid.uuid4())
     sess["universities"][uid] = {
         "name":    name,
-        "sources": [],   # {type: "url"|"file", value: str, label: str}
+        "type":    role,
+        "program": data.get("program", "").strip()[:160],
+        "level":   data.get("level", "").strip()[:40],
+        "year":    data.get("year", "").strip()[:20],
+        "sources": [],
         "courses": [],
         "csv":     "",
     }
@@ -196,6 +184,22 @@ def upload_file():
                     "source_count": len(sess["universities"][uid]["sources"])})
 
 
+@app.route("/api/source/add_text", methods=["POST"])
+def add_text():
+    data = request.json or {}
+    sess = get_session(data.get("session_id", "default"))
+    uid = data.get("university_id", "")
+    if uid not in sess["universities"]:
+        return jsonify({"error": "Università non trovata"}), 404
+    content = data.get("text", "").strip()
+    if not 0 < len(content) <= 28000:
+        return jsonify({"error": "Inserisci testo fino a 28000 caratteri"}), 400
+    sources = sess["universities"][uid]["sources"]
+    label = f"Testo aggiunto ({len(sources) + 1})"
+    sources.append({"type": "text", "value": content, "label": label})
+    return jsonify({"ok": True, "label": label})
+
+
 @app.route("/api/source/remove", methods=["POST"])
 def remove_source():
     data  = request.json or {}
@@ -215,49 +219,54 @@ def remove_source():
 
 # ── API: Analisi corsi ───────────────────────────────────────────────────────
 
+def read_source(source):
+    try:
+        if source["type"] == "url":
+            text = extract_from_url(source["value"])
+        elif source["type"] == "text":
+            text = source["value"]
+        else:
+            text = extract_from_file(source["value"])
+        if text:
+            return source["label"], text
+    except (requests.RequestException, OSError, ValueError):
+        app.logger.info("Impossibile leggere una fonte del catalogo")
+    return None
+
+
 @app.route("/api/analyze", methods=["POST"])
 def analyze():
     data      = request.json or {}
     sid       = data.get("session_id",  "default")
     uid       = data.get("university_id", "")
-    api_key   = data.get("api_key",   DEFAULT_API_KEY)
-    provider  = data.get("provider",  DEFAULT_PROVIDER)
-    model     = data.get("model",     DEFAULT_MODEL)
-
-    if not api_key or api_key == "INSERISCI_QUI_LA_TUA_API_KEY":
-        return jsonify({"error": "API key non configurata"}), 400
-
     sess = get_session(sid)
     if uid not in sess["universities"]:
         return jsonify({"error": "Università non trovata"}), 404
 
     uni = sess["universities"][uid]
-    if not uni["sources"]:
-        return jsonify({"error": "Nessuna sorgente aggiunta per questa università"}), 400
-
     try:
-        # 1. Estrai testo da tutte le sorgenti
-        all_text = []
-        for src in uni["sources"]:
-            if src["type"] == "url":
-                text = extract_from_url(src["value"])
-            else:
-                text = extract_from_file(src["value"])
-            all_text.append(f"--- Fonte: {src['label']} ---\n{text}")
-
-        combined = "\n\n".join(all_text)
-
-        # 2. Analisi AI
-        courses = extract_courses(combined, uni["name"], api_key, provider, model)
-
-        # 3. Salva risultati
+        abroad = uni["type"] == "abroad"
+        home = next((u for u in sess["universities"].values() if u["type"] == "home"), {})
+        program = uni["program"] or home.get("program", "")
+        level = uni["level"] or home.get("level", "")
+        year = uni["year"]
+        urls = search_catalogs(uni["name"], program, level, year, abroad)
+        sources = list(uni["sources"])
+        existing = {source["value"] for source in sources if source["type"] == "url"}
+        sources.extend({"type": "url", "value": url, "label": url} for url in urls if url not in existing)
+        with ThreadPoolExecutor(max_workers=4) as pool:
+            documents = [document for document in pool.map(read_source, sources) if document]
+        courses = extract_courses(documents, uni["name"], program, level, year, abroad)
         uni["courses"] = courses
-        uni["csv"]     = courses_to_csv(courses, uni["name"])
+        uni["csv"] = courses_to_csv(courses, uni["name"]) if courses else ""
+        usable = {label for label, _ in documents}
 
         return jsonify({
             "ok":          True,
             "course_count": len(courses),
             "courses":     courses,
+            "discovered_sources": [url for url in urls if url in usable],
+            "warning": "" if courses else "Nessun insegnamento leggibile. Aggiungi un catalogo ufficiale e riprova.",
         })
 
     except Exception as e:
@@ -304,13 +313,12 @@ def match():
     sid          = data.get("session_id",      "default")
     home_id      = data.get("home_id",         "")
     abroad_id    = data.get("abroad_id",       "")
-    api_key      = data.get("api_key",         DEFAULT_API_KEY)
-    provider     = data.get("provider",        DEFAULT_PROVIDER)
-    model        = data.get("model",           DEFAULT_MODEL)
-    threshold    = int(data.get("threshold",   DEFAULT_THRESHOLD))
-
-    if not api_key or api_key == "INSERISCI_QUI_LA_TUA_API_KEY":
-        return jsonify({"error": "API key non configurata"}), 400
+    try:
+        threshold = int(data.get("threshold", MATCH_THRESHOLD))
+        if not 0 <= threshold <= 100:
+            raise ValueError()
+    except (ValueError, TypeError):
+        return jsonify({"error": "La soglia deve essere compresa tra 0 e 100"}), 400
 
     sess = get_session(sid)
     if home_id not in sess["universities"]:
@@ -331,7 +339,6 @@ def match():
             home_uni["courses"],   home_uni["name"],
             abroad_uni["courses"], abroad_uni["name"],
             threshold,
-            api_key, provider, model
         )
 
         match_key = f"{home_id}+{abroad_id}"
@@ -364,7 +371,7 @@ def download_match_pdf():
         return jsonify({"error": "Match non trovato, esegui prima il confronto"}), 404
 
     m_data     = sess["matches"][match_key]
-    out_name   = f"LA_matches_{match_key[:8]}.pdf"
+    out_name   = f"LA_matches_{match_key}.pdf"
     out_path   = os.path.join(OUTPUT_DIR, out_name)
 
     try:
