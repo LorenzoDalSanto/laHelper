@@ -7,6 +7,19 @@ from reportlab.platypus import SimpleDocTemplate, Table
 import extractor
 
 
+def test_catalog_links_resolve_relative_paths_and_keep_only_the_official_domain(monkeypatch):
+    monkeypatch.setattr(extractor, "_download", lambda *args: (
+        b'<a href="../course-plan.pdf#page=2">Study plan</a>'
+        b'<a href="https://docs.example.edu/exchange">Exchange</a>'
+        b'<a href="https://example.edu.other.org/course.pdf">Impostor</a>',
+        "text/html", "utf-8", "https://www.example.edu/program/index.html",
+    ))
+    assert extractor.catalog_links("https://example.edu/", "example.edu") == [
+        ("https://www.example.edu/course-plan.pdf", "Study plan"),
+        ("https://docs.example.edu/exchange", "Exchange"),
+    ]
+
+
 def test_pdf_study_plan_keeps_credits_aligned_with_multiline_titles(tmp_path):
     path = tmp_path / "study-plan.pdf"
     table = Table([["Nome insegnamento", "CFU"], ["Analisi\nmatematica 1", "12"]],

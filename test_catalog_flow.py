@@ -54,6 +54,7 @@ def test_exchange_excerpt_prefers_actual_program_section_over_toc():
 
 def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])
     queried = []
 
     def search(url, *, params, **kwargs):
@@ -73,22 +74,20 @@ def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
                              "Ingegneria Informatica", "Triennale") == "BSc Computer Science\nData Structures"
 
 
-def test_official_exchange_index_supplies_course_pdf_when_search_has_no_results(monkeypatch):
-    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "tudelft.nl")
-
-    def get(url, **kwargs):
-        if url.startswith("https://www.tudelft.nl/"):
-            return SimpleNamespace(status_code=200, text="""
-                <a href="https://filelist.tudelft.nl/next-year.pdf">Electrical Engineering, Computer Science</a>
-                <a href="https://other.example/course-list.pdf">Computer Science</a>
-                <a href="/aerospace.pdf">Aerospace Engineering</a>
-            """)
-        return SimpleNamespace(raise_for_status=lambda: None, text="")
-
-    monkeypatch.setattr(catalog_search.requests, "get", get)
-    assert catalog_search.search_catalogs("TU Delft", "Ingegneria Informatica", "Triennale", abroad=True) == [
-        "https://filelist.tudelft.nl/next-year.pdf",
-    ]
+def test_official_domain_links_supply_course_pdf_when_search_has_no_results(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=""))
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda url, domain: {
+        "https://example.edu/": [("https://www.example.edu/exchange", "Incoming exchange")],
+        "https://www.example.edu/exchange": [
+            ("https://docs.example.edu/course-list.pdf", "Computer Science course list"),
+            ("https://docs.example.edu/engineering-course-list.pdf", "Mechanical Engineering course list"),
+        ],
+    }.get(url, []))
+    assert catalog_search.search_catalogs("New University", "Ingegneria Informatica", "Triennale", abroad=True)[0] == (
+        "https://docs.example.edu/course-list.pdf"
+    )
 
 
 def test_official_delft_degree_rows_do_not_need_model_json(monkeypatch):
@@ -157,6 +156,7 @@ def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
 
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", "http://model.example")
     monkeypatch.setattr(catalog_search.requests, "get", search_response)
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])
     monkeypatch.setattr(ai_client.requests, "post", completion_response)
     monkeypatch.setattr("app.extract_from_url", lambda url: "Catalog\nDatabases")
     monkeypatch.setattr("app.OUTPUT_DIR", str(tmp_path))
@@ -313,6 +313,7 @@ def test_title_matching_only_covers_pairs_outside_the_semantic_sample(monkeypatc
 @pytest.mark.parametrize("level, own", [("Triennale", "bachelor"), ("Magistrale", "master")])
 def test_discovery_keeps_catalogs_for_both_degree_levels(monkeypatch, level, own):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda *args: [])
     html = """<div id="web"><ol>
       <li><a href="https://example.edu/both">Bachelor and Master course catalog</a></li>
       <li><a href="https://example.edu/bachelor">Bachelor course catalog</a></li>

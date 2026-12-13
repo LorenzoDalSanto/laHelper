@@ -8,7 +8,7 @@ import ipaddress
 import os
 import re
 import socket
-from urllib.parse import urljoin, urlsplit
+from urllib.parse import urldefrag, urljoin, urlsplit
 
 import idna
 import requests
@@ -73,9 +73,20 @@ def _get_pinned_response(session, urls, host, timeout):
                 raise
 
 
-def extract_from_url(url: str, timeout: int = 8) -> str:
-    """Scarica il testo di una pagina HTML pubblica o di un PDF."""
+def on_domain(url, domain):
+    try:
+        parts = urlsplit(url)
+    except ValueError:
+        return False
+    host = parts.hostname or ""
+    return (parts.scheme in {"http", "https"} and not parts.username and
+            (host == domain or host.endswith("." + domain)))
+
+
+def _download(url, timeout, domain=""):
     for _ in range(4):
+        if domain and not on_domain(url, domain):
+            raise ValueError("La fonte non appartiene al dominio ufficiale")
         pinned_urls, host_header, hostname = _pinned_source_url(url)
         with requests.Session() as session:
             session.trust_env = False
@@ -92,14 +103,35 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
                     raw.extend(chunk)
                     if len(raw) > 10 * 1024 * 1024:
                         raise ValueError("La fonte supera 10 MB")
-                if raw.startswith(b"%PDF") or "application/pdf" in resp.headers.get("Content-Type", ""):
-                    return extract_from_pdf(io.BytesIO(raw))
-                soup = BeautifulSoup(bytes(raw), "html.parser", from_encoding=resp.encoding)
+                return bytes(raw), resp.headers.get("Content-Type", ""), resp.encoding, url
             finally:
                 resp.close()
-        break
-    else:
-        raise ValueError("Troppi reindirizzamenti")
+    raise ValueError("Troppi reindirizzamenti")
+
+
+def catalog_links(url, domain):
+    raw, content_type, encoding, final_url = _download(url, 5, domain)
+    if raw.startswith(b"%PDF") or "application/pdf" in content_type:
+        return []
+    soup = BeautifulSoup(raw, "html.parser", from_encoding=encoding)
+    links = {}
+    for anchor in soup.select("a[href]"):
+        try:
+            target = urldefrag(urljoin(final_url, anchor["href"]))[0]
+        except ValueError:
+            continue
+        if target != final_url and on_domain(target, domain):
+            title = anchor.get_text(" ", strip=True) or anchor.get("title", "")
+            links.setdefault(target, title)
+    return list(links.items())
+
+
+def extract_from_url(url: str, timeout: int = 8) -> str:
+    """Scarica il testo di una pagina HTML pubblica o di un PDF."""
+    raw, content_type, encoding, _ = _download(url, timeout)
+    if raw.startswith(b"%PDF") or "application/pdf" in content_type:
+        return extract_from_pdf(io.BytesIO(raw))
+    soup = BeautifulSoup(raw, "html.parser", from_encoding=encoding)
 
     for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
         tag.decompose()
