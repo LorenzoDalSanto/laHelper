@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor, TimeoutError
+import re
 from time import monotonic
 import unicodedata
 from urllib.parse import unquote, urlsplit
@@ -72,6 +73,11 @@ def _degree_levels(label):
     return levels
 
 
+def _explicitly_single_degree(title):
+    degree = r"(?:bachelor|bsc|master|msc|triennale|magistrale)(?: s)?"
+    return bool(re.search(rf"\b(?:{degree} only|only (?:for )?{degree})\b", normalized(title)))
+
+
 def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_match, deadline):
     root = f"https://{domain}/"
     visited = set()
@@ -127,7 +133,8 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                                                                    "exchange", "incoming", "programme"))
                     if not abroad and wrong_level((url, title)):
                         if ((is_catalog or catalog_pdf) and url in results
-                                and _degree_levels(results[url]) != {"bachelor", "master"}):
+                                and (_degree_levels(results[url]) != {"bachelor", "master"}
+                                     or _explicitly_single_degree(title))):
                             results[url] = title
                         continue
                     if (url in visited or

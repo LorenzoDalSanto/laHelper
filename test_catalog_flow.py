@@ -193,7 +193,8 @@ def test_official_master_plan_label_overrides_bachelor_search_context(monkeypatc
     assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [bachelor]
 
 
-def test_shared_catalog_survives_an_opposite_degree_anchor(monkeypatch):
+@pytest.mark.parametrize("anchor, expected_shared", [("Master study plan", True), ("Master’s-only study plan", False)])
+def test_shared_catalog_survives_an_opposite_degree_anchor(monkeypatch, anchor, expected_shared):
     monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
     root = "https://example.edu/"
     bachelor, catalog = root + "bsc-computing", root + "study-plan.pdf"
@@ -202,8 +203,11 @@ def test_shared_catalog_survives_an_opposite_degree_anchor(monkeypatch):
     monkeypatch.setattr(catalog_search.requests, "get",
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
     monkeypatch.setattr(catalog_search, "catalog_links",
-                        lambda url, domain: [(catalog, "Master study plan")] if url == bachelor else [])
-    assert catalog_search.search_catalogs("University", "Computing", "Triennale")[0] == catalog
+                        lambda url, domain: [(catalog, anchor)] if url == bachelor else [])
+    if expected_shared:
+        assert catalog_search.search_catalogs("University", "Computing", "Triennale")[0] == catalog
+    else:
+        assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [bachelor]
 
 
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
