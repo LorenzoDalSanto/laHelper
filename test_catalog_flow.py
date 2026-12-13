@@ -196,3 +196,11 @@ def test_course_csv_neutralizes_formula_cells(prefix):
     rows = list(csv.DictReader(StringIO(courses_to_csv([{"nome": title, "crediti": 5}], "University"))))
     assert rows[0]["nome"] == "'" + title
     assert rows[0]["crediti"] == "5"
+
+
+@pytest.mark.parametrize("title", ["Αλγόριθμοι", "Алгоритмы"])
+def test_course_extraction_grounds_non_latin_titles(monkeypatch, title):
+    monkeypatch.setattr("analyzer.get_completion",
+                        lambda *_: '{"courses":[{"nome":"' + title + '","fonte":0}]}')
+    courses = extract_courses([("catalog", title.upper())], "University")
+    assert [course["nome"] for course in courses] == [title]

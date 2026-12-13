@@ -1,4 +1,3 @@
-import re
 import unicodedata
 from urllib.parse import urlsplit
 
@@ -7,8 +6,9 @@ from bs4 import BeautifulSoup
 
 
 def normalized(text):
-    text = unicodedata.normalize("NFKD", text.lower())
-    return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
+    text = unicodedata.normalize("NFKD", text.casefold())
+    return " ".join("".join(c if c.isalnum() else " " for c in text
+                           if not unicodedata.category(c).startswith("M")).split())
 
 
 def parse_search_results(html, domain=""):
