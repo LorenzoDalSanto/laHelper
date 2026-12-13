@@ -8,7 +8,7 @@ import re
 from difflib import SequenceMatcher
 
 from ai_client import CompletionPayloadError, CompletionUnavailable, alternative_anonymous_model, get_completion
-from catalog_search import EXCHANGE_SUBJECTS, normalized
+from catalog_search import EXCHANGE_SUBJECTS, _degree_levels, normalized
 
 
 FIELDS = ("nome", "ciclo", "lingua", "crediti", "descrizione")
@@ -128,8 +128,8 @@ def _home_excerpt(text):
     rows = getattr(text, "rows", ())
     if not rows:
         return text
-    lines = dict.fromkeys(_table_line(name, credits, code)
-                          for _, name, credits, code, _ in rows)
+    lines = dict.fromkeys(" | ".join(filter(None, (_table_line(name, credits, code), level)))
+                          for _, name, credits, code, level in rows)
     header = _recovery_excerpt(text.original, 750)
     return "\n".join([header, *lines, text.original])
 
@@ -171,24 +171,26 @@ def _covered_course_keys(prefix, rows):
     return covered
 
 
-def _scoped_table_courses(text, program, level):
+def _row_degrees(row_level, heading, source_label):
+    return _degree_levels(row_level) or _degree_levels(heading) or _degree_levels(source_label)
+
+
+def _scoped_table_courses(text, program, level, source_label=""):
     subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
     if not any(subjects) or not degrees:
         return
+    requested = _degree_levels(level)
     all_degrees = set().union(*LEVEL_NAMES.values())
     for context, name, credits, code, row_level in getattr(text, "rows", ()):
         heading, *notes = context.splitlines() or [""]
-        words = set(normalized(heading).split())
         row_degree = normalized(row_level)
         context_words = set(normalized(context).split())
-        context_degree = all_degrees & words
+        row_degrees = _row_degrees(row_level, heading, source_label)
         subject_matches = any(subject and subject <= context_words for subject in subjects)
-        if not subject_matches or (context_degree and not degrees & context_degree):
+        if not subject_matches or (row_degrees and not requested & row_degrees):
             continue
-        if row_degree and row_degree not in degrees:
-            continue
-        if not (row_degree or context_degree):
+        if not row_degrees:
             if not ("exchange" in context_words or "erasmus" in context_words):
                 continue
             named_degrees = all_degrees & set(normalized(" ".join([name, *(
@@ -198,24 +200,29 @@ def _scoped_table_courses(text, program, level):
         description = " ".join(notes)
         if _exchange_excluded(description):
             continue
-        yield _course(name, _table_cycle(row_level or (level if degrees & context_degree else "")), credits=_parse_credits(credits),
+        yield _course(name, _table_cycle(row_level if row_degree in all_degrees else level if row_degrees else ""),
+                      credits=_parse_credits(credits),
                       description=description, code=code)
 
 
-def extract_courses(documents, university_name, program="", level="", year="", abroad=False, *, _read_tables=True):
+def extract_courses(documents, university_name, program="", level="", year="", abroad=False, *,
+                    source_labels=None, _read_tables=True):
     courses = {}
     if not documents:
         return []
+    source_labels = source_labels or {}
+    requested = _degree_levels(level)
     if abroad and _read_tables:
         remaining = []
         for label, text in documents:
-            rows = list(_scoped_table_courses(text, program, level))
+            rows = list(_scoped_table_courses(text, program, level, source_labels.get(label, label)))
             if not rows or getattr(text, "incomplete", ()):
                 remaining.append((label, text))
             for course in rows:
                 courses[_course_key(course)] = {**course, "fonte": label}
         if courses:
-            for course in extract_courses(remaining, university_name, program, level, year, abroad, _read_tables=False):
+            for course in extract_courses(remaining, university_name, program, level, year, abroad,
+                                          source_labels=source_labels, _read_tables=False):
                 courses.setdefault(_course_key(course), course)
             return list(courses.values())
     excerpts_by_source = [_relevant_section(text, program, level) if abroad else _home_excerpt(text)
@@ -246,16 +253,48 @@ Uno studente cerca i singoli insegnamenti, non i nomi dei corsi di laurea o dell
 Restituisci {{"courses": [{{"nome": "...", "ciclo": "N/D", "lingua": "N/D", "crediti": 0,
 "descrizione": "...", "fonte": 0}}]}}. Il campo fonte è l'indice numerico della fonte.
 Aggiungi il campo "codice" solo se la fonte riporta il codice dell'insegnamento.
+Per il ciclo usa il livello indicato nella riga dell'insegnamento; usa il titolo della sezione solo se manca.
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
 """
     modeled_prefixes = {}
     listed_credits = {}
-    for source, (_, text) in enumerate(documents):
+    listed_levels = {}
+    for source, (label, text) in enumerate(documents):
+        for context, name, credits, code, row_level in getattr(text, "rows", ()):
+            heading = context.split("\n", 1)[0]
+            levels = _row_degrees(row_level, heading, source_labels.get(label, label))
+            listed_levels.setdefault((source, normalized(name)), []).append((code.casefold(), _parse_credits(credits), levels))
         for course in _fallback_extract(text):
+            if not getattr(text, "rows", ()) and (levels := _degree_levels(course["ciclo"])):
+                key = source, normalized(course["nome"])
+                listed_levels.setdefault(key, []).append((course.get("codice", "").casefold(), course["crediti"], levels))
             if course["crediti"]:
                 key = source, normalized(course["nome"]), course.get("codice", "").casefold()
                 listed_credits.setdefault(key, set()).add(course["crediti"])
+
+    def matches_level(source, course):
+        if not requested:
+            return True
+        candidates = listed_levels.get((source, normalized(course["nome"])), ())
+        if candidates:
+            code = course.get("codice", "").casefold()
+            exact_code = [row for row in candidates if code and code == row[0]]
+            candidates = exact_code or candidates
+            exact_credits = [row for row in candidates if course["crediti"] and row[1] == course["crediti"]]
+            if course["crediti"] and not code and not exact_credits and all(row[1] for row in candidates):
+                candidates = ()
+            candidates = exact_credits or candidates
+        if candidates:
+            if not all(not levels or requested & levels for _, _, levels in candidates):
+                return False
+            known = set().union(*(levels for _, _, levels in candidates))
+            if len(known) == 1:
+                course["ciclo"] = _table_cycle(next(iter(known)))
+            return True
+        label = documents[source][0]
+        levels = _degree_levels(course["ciclo"]) or _degree_levels(source_labels.get(label, label))
+        return not levels or bool(requested & levels)
     attempts = [initial, *({i: _recovery_excerpt(text)} for i, text in enumerate(excerpts_by_source[:2]))]
     for attempt, prefixes in enumerate(attempts, 1):
         source_indices = list(prefixes)
@@ -290,6 +329,8 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 course = _course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
                                  credits, str(item.get("descrizione") or ""),
                                  code)
+                if not matches_level(source, course):
+                    continue
                 courses[_course_key(course)] = {**course, "fonte": documents[source][0]}
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 continue
@@ -319,7 +360,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
             prefix = modeled_prefixes.get(source, "")
             covered = _covered_course_keys(prefix, getattr(original, "rows", ()))
             for course in _fallback_extract(content if abroad else original):
-                if _course_key(course) in covered:
+                if _course_key(course) in covered or not matches_level(source, course):
                     continue
                 if abroad:
                     name = normalized(course["nome"])

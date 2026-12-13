@@ -190,7 +190,9 @@ def test_official_master_plan_label_overrides_bachelor_search_context(monkeypatc
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
     monkeypatch.setattr(catalog_search, "catalog_links",
                         lambda url, domain: [(master, "Master study plan")] if url == bachelor else [])
-    assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [bachelor]
+    labels = {}
+    assert set(catalog_search.search_catalogs("University", "Computing", "Triennale", source_labels=labels)) == {bachelor, master}
+    assert labels[master] == "Master study plan"
 
 
 @pytest.mark.parametrize("anchor, expected_shared", [("Master study plan", True), ("Master’s-only study plan", False)])
@@ -204,10 +206,9 @@ def test_shared_catalog_survives_an_opposite_degree_anchor(monkeypatch, anchor, 
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
     monkeypatch.setattr(catalog_search, "catalog_links",
                         lambda url, domain: [(catalog, anchor)] if url == bachelor else [])
-    if expected_shared:
-        assert catalog_search.search_catalogs("University", "Computing", "Triennale")[0] == catalog
-    else:
-        assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [bachelor]
+    labels = {}
+    assert catalog_search.search_catalogs("University", "Computing", "Triennale", source_labels=labels)[0] == catalog
+    assert labels[catalog] == ("Computing Bachelor and Master study plan" if expected_shared else anchor)
 
 
 def test_shared_catalog_level_is_not_overridden_by_links_to_a_section(monkeypatch):
@@ -259,7 +260,52 @@ def test_document_viewer_fragments_preserve_exclusive_degree_labels(monkeypatch,
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
     monkeypatch.setattr(catalog_search, "catalog_links", lambda url, _:
                         [(f"{catalog}#{fragment}", "Master’s-only study plan")] if url == overview else [])
-    assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [overview]
+    labels = {}
+    assert catalog in catalog_search.search_catalogs("University", "Computing", "Triennale", source_labels=labels)
+    assert labels[catalog] == "Master’s-only study plan"
+
+
+@pytest.mark.parametrize("master_link", [True, False], ids=["master-labelled-shared-pdf", "bachelor-section-download"])
+@pytest.mark.parametrize("use_model", [True, False], ids=["model", "fallback"])
+def test_home_analysis_uses_course_levels_before_discovery_labels(monkeypatch, master_link, use_model):
+    root = "https://example.edu/"
+    overview, section, pdf = root + "bsc-computing", root + "details", root + "123.pdf"
+    html = f'<div id="web"><ol><li><a href="{overview}">BSc Computing</a></li></ol></div>'
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    links = ({overview: [(pdf + "#master", "Master’s-only study plan")]} if master_link else {
+        overview: [(section + "#bachelor", "BSc Computing study plan")],
+        section: [(pdf, "Download")],
+    })
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda url, _: links.get(url, []))
+    catalog = CatalogText("Computing", [
+        ("MSc Computing", "Databases", "6", "DB1", "BSc"),
+        ("BSc Computing", "Advanced Databases", "9", "DB2", "MSc"),
+        ("" if master_link else "MSc Computing", "Unlabelled Seminar", "3", "SEM", ""),
+        ("BSc Computing", "Algorithms", "4", "ALG", ""),
+    ])
+    monkeypatch.setattr("app.extract_from_url", lambda url: catalog if url == pdf else "")
+
+    def complete(*_):
+        if not use_model:
+            raise ai_client.CompletionUnavailable()
+        return """{"courses":[{"nome":"Databases","codice":"DB1","ciclo":"Master","fonte":0},
+            {"nome":"Advanced Databases","codice":"DB2","ciclo":"Bachelor","fonte":0},
+            {"nome":"Unlabelled Seminar","codice":"SEM","fonte":0},
+            {"nome":"Algorithms","codice":"ALG","fonte":0}]}"""
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    client = app.test_client()
+    session = {"session_id": client.post("/api/session/new").json["session_id"]}
+    university = client.post("/api/university/add", json={
+        **session, "name": "University", "type": "home", "program": "Computing", "level": "Triennale",
+    }).json["university_id"]
+    response = client.post("/api/analyze", json={**session, "university_id": university}).json
+    assert response["discovered_sources"] == [pdf]
+    assert {(row["nome"], row["ciclo"], row["crediti"]) for row in response["courses"]} == {
+        ("Databases", "Triennale", 6), ("Algorithms", "Triennale", 4),
+    }
 
 
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
@@ -392,7 +438,10 @@ def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
                 program="Computing", level="Triennale", year="2")["university_id"]
     abroad = post("university/add", name="Abroad University", type="abroad")["university_id"]
 
-    assert post("analyze", university_id=home)["discovered_sources"] == ["https://home.example.edu/catalog"]
+    home_analysis = post("analyze", university_id=home)
+    assert home_analysis["discovered_sources"] == ["https://home.example.edu/catalog",
+                                                    "https://home.example.edu/lauree-magistrali/computing"]
+    assert home_analysis["course_count"] == 1
     assert post("analyze", university_id=abroad)["course_count"] == 1
     post("source/add_text", university_id=abroad, text="Physics - 5 ECTS")
     assert client.post("/api/source/upload_file", data={
@@ -683,6 +732,7 @@ def test_discovery_keeps_catalogs_for_both_degree_levels(monkeypatch, level, own
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
     assert catalog_search.search_catalogs("University", "", level) == [
         "https://example.edu/both", f"https://example.edu/{own}",
+        f"https://example.edu/{'master' if own == 'bachelor' else 'bachelor'}",
     ]
 
 

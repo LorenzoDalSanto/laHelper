@@ -84,15 +84,15 @@ def _explicitly_single_degree(title):
     return bool(re.search(rf"\b(?:{degree} only|only (?:for )?{degree})\b", normalized(title)))
 
 
-def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_match, deadline):
+def _follow_catalog_links(domain, results, labels, rank, abroad, subject_match, deadline):
     root = f"https://{domain}/"
     visited = set()
     frontier = [url for url, title in sorted(results.items(), key=rank, reverse=True)
-                if not _is_pdf(url) and not wrong_level((url, title))]
+                if not _is_pdf(url)]
     localized = [f"https://www.{domain}/{lang}/" for lang in ("en", "english")] if abroad else []
     if not abroad and not any(subject_match(url) for url in frontier):
         for url in sitemap_links(f"https://www.{domain}/", domain,
-                                 lambda url: subject_match(url) and not wrong_level((url, "")), deadline)[:3]:
+                                 subject_match, deadline)[:3]:
             results.setdefault(url, "")
             if not _is_pdf(url):
                 frontier.insert(0, url)
@@ -141,12 +141,12 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     is_subject = subject_match(label)
                     academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
                                                                    "exchange", "incoming", "programme"))
-                    if not abroad and wrong_level((url, title)):
-                        if (not section_link and (is_catalog or catalog_pdf) and url in results
-                                and (_degree_levels(results[url]) != {"bachelor", "master"}
-                                     or _explicitly_single_degree(title))):
-                            results[url] = title
-                        continue
+                    if not section_link and (is_catalog or catalog_pdf) and _degree_levels(title):
+                        current = labels.get(url, "")
+                        if (_explicitly_single_degree(title)
+                                or (_degree_levels(current) != {"bachelor", "master"}
+                                    and not _explicitly_single_degree(current))):
+                            labels[url] = title
                     if (url in visited or
                             not (is_catalog or catalog_pdf or is_subject or
                                  any(term in label for term in NAVIGATION_TERMS))):
@@ -179,7 +179,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
         pool.shutdown(wait=False, cancel_futures=True)
 
 
-def search_catalogs(name, program, level, year="", abroad=False, limit=4):
+def search_catalogs(name, program, level, year="", abroad=False, limit=4, *, source_labels=None):
     deadline = monotonic() + DISCOVERY_BUDGET
     pool = ThreadPoolExecutor(max_workers=1)
     try:
@@ -256,9 +256,13 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         pdf_catalog = catalog and _is_pdf(url)
         exchange = abroad and "exchange" in words
         return (3 * subject + 6 * subject_match(text) + 4 * catalog - 8 * guidance +
-                3 * pdf_catalog + 3 * exchange)
+                3 * pdf_catalog + 3 * exchange - 12 * wrong_home_level(item))
 
+    labels = results.copy()
     if domain and monotonic() < deadline:
-        _follow_catalog_links(domain, results, rank, wrong_home_level, abroad, subject_match, deadline)
-    candidates = [item for item in results.items() if not wrong_home_level(item)]
-    return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]
+        _follow_catalog_links(domain, results, labels, rank, abroad, subject_match, deadline)
+    urls = [url for url, _ in sorted(results.items(), key=rank, reverse=True)[:limit]]
+    if source_labels is not None:
+        source_labels.update((url, labels[url] if _degree_levels(labels.get(url, ""))
+                              else unquote(urlsplit(url).path)) for url in urls)
+    return urls
