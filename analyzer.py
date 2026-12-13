@@ -128,20 +128,20 @@ def _scoped_table_courses(text, program, level):
                       description=description, code=code)
 
 
-def extract_courses(documents, university_name, program="", level="", year="", abroad=False):
+def extract_courses(documents, university_name, program="", level="", year="", abroad=False, *, _read_tables=True):
     courses = {}
     if not documents:
         return []
-    if abroad:
+    if abroad and _read_tables:
         remaining = []
         for label, text in documents:
             rows = list(_scoped_table_courses(text, program, level))
-            if not rows:
+            if not rows or getattr(text, "incomplete", ()):
                 remaining.append((label, text))
             for course in rows:
                 courses[_course_key(course)] = {**course, "fonte": label}
         if courses:
-            for course in extract_courses(remaining, university_name, program, level, year, abroad):
+            for course in extract_courses(remaining, university_name, program, level, year, abroad, _read_tables=False):
                 courses.setdefault(_course_key(course), course)
             return list(courses.values())
     excerpts_by_source = [_relevant_section(text, program, level) if abroad else text for _, text in documents]

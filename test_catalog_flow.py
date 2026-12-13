@@ -120,6 +120,16 @@ def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     assert all("Only available to" in row["descrizione"] for row in rows)
 
 
+def test_incomplete_structured_rows_are_merged_with_model_extraction(monkeypatch):
+    heading = "BSc Computing"
+    text = CatalogText(f"{heading}\nDatabases\nDistributed\nSystems",
+                       [(heading, "Databases", "6", "DB1", "BSc")], {heading})
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: """{"courses":[
+        {"nome":"Distributed Systems","codice":"DS2","crediti":5,"fonte":0}]}""")
+    rows = extract_courses([("catalog", text)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row["crediti"]) for row in rows] == [("Databases", 6), ("Distributed Systems", 5)]
+
+
 def test_verified_study_plan_fills_missing_credits(monkeypatch):
     monkeypatch.setattr("analyzer.get_completion",
                         lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":0}]}')

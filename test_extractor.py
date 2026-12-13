@@ -47,6 +47,17 @@ def test_html_table_reads_columns_by_heading(monkeypatch):
     assert catalog.rows == [("BSc Computing", "Databases", "6", "DB1", "")]
 
 
+def test_split_pdf_cells_are_joined_and_incomplete_rows_are_marked(tmp_path):
+    path = tmp_path / "exchange.pdf"
+    table = Table([["BSc Computing", "", ""], ["Code", "Course Title", "ECTS"],
+                   ["A1", "Human-\nComputer Interaction", "5"], ["B2", "Cloud-", "6"]],
+                  style=[("GRID", (0, 0), (-1, -1), 1, colors.black)])
+    SimpleDocTemplate(str(path)).build([table])
+    catalog = extractor.extract_from_pdf(path)
+    assert catalog.rows == [("BSc Computing", "Human-Computer Interaction", "5", "A1", "")]
+    assert catalog.incomplete == {"BSc Computing"}
+
+
 def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):
     answers = iter(["93.184.216.34", "127.0.0.1"])
     resolutions = []

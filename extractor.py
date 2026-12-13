@@ -136,24 +136,27 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
     for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
         tag.decompose()
     tables = []
+    incomplete = set()
     for table in soup.select("table"):
         heading = table.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
         caption = table.find("caption")
         context = "\n".join(node.get_text(" ", strip=True) for node in (heading, caption) if node)
         rows = [[cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
                 for row in table.select("tr")]
-        records, _ = _structured_table(rows, context)
+        records, _, partial = _structured_table(rows, context)
+        incomplete.update(partial)
         tables.extend(records)
         for row in table.select("tr"):
             row.replace_with(" | ".join(cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])))
-    return CatalogText("\n".join(soup.stripped_strings), tables)
+    return CatalogText("\n".join(soup.stripped_strings), tables, incomplete)
 
 
 class CatalogText(str):
-    def __new__(cls, text, rows):
+    def __new__(cls, text, rows, incomplete=()):
         rendered = "\n".join(dict.fromkeys(f"{name} | {credits} CFU" for _, name, credits, _, _ in rows))
         instance = super().__new__(cls, "\n\n".join(part for part in (text, rendered) if part))
         instance.rows = rows
+        instance.incomplete = incomplete
         return instance
 
 
@@ -171,6 +174,7 @@ def _header(cell):
 
 def _structured_table(rows, context="", previous=None):
     records = []
+    incomplete = set()
     columns = previous
     for row in rows:
         keys = [_header(cell) for cell in row]
@@ -190,11 +194,13 @@ def _structured_table(rows, context="", previous=None):
         _, title, credit, code, level = columns
         name = " ".join(re.sub(r"-\s*\n\s*", "-", row[title] or "").split())
         amount = re.fullmatch(r"([0-9]{1,2}(?:[.,][0-9]+)?)(?:\s*(?:ECTS|CFU|EC))?", (row[credit] or "").strip(), re.I)
-        if name and amount:
-            code_value = (row[code] or "").strip().rstrip("*") if code is not None else ""
+        code_value = (row[code] or "").strip().rstrip("*") if code is not None else ""
+        if (amount and (not name or name.endswith("-"))) or (name and code_value and not amount):
+            incomplete.add(context)
+        elif name and amount:
             level_value = (row[level] or "").strip() if level is not None else ""
             records.append((context, name, amount[1], code_value, level_value))
-    return records, (columns, context)
+    return records, (columns, context), incomplete
 
 
 def extract_from_pdf(file_path) -> str:
@@ -207,6 +213,7 @@ def extract_from_pdf(file_path) -> str:
             import pdfplumber
             pages = []
             credit_rows = []
+            incomplete = set()
             with pdfplumber.open(file_path) as pdf:
                 columns, context = None, ""
                 for page in pdf.pages:
@@ -215,9 +222,10 @@ def extract_from_pdf(file_path) -> str:
                         pages.append(t)
                     if columns or (t and re.search(r"\b(?:CFU|ECTS|EC|credits?|study points|studiepunten|course name)\b", t, re.I)):
                         for table in page.extract_tables():
-                            records, (columns, context) = _structured_table(table, context, columns)
+                            records, (columns, context), partial = _structured_table(table, context, columns)
                             credit_rows.extend(records)
-            return CatalogText("\n\n".join(pages).strip(), list(dict.fromkeys(credit_rows)))
+                            incomplete.update(partial)
+            return CatalogText("\n\n".join(pages).strip(), list(dict.fromkeys(credit_rows)), incomplete)
 
         else:  # pypdf2
             import PyPDF2
