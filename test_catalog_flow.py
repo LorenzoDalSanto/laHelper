@@ -228,6 +228,18 @@ def test_missing_credits_require_same_source_and_course_code(monkeypatch):
     assert [row["crediti"] for row in rows] == [0, 0, 6]
 
 
+def test_home_excerpt_prioritizes_course_rows_over_long_administrative_sections(monkeypatch):
+    def complete(prompt, system):
+        assert "DB1 | Databases | 6 CFU" in prompt[:3000]
+        return '{"courses":[{"nome":"Databases","codice":"DB1","fonte":0}]}'
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    catalog = CatalogText("Regulations\n" + "Administrative information\n" * 1000,
+                          [("", "Databases", "6", "DB1", "")])
+    courses = extract_courses([("catalog", catalog)], "University", "Computing", "Triennale")
+    assert [(course["nome"], course["crediti"]) for course in courses] == [("Databases", 6)]
+
+
 def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
     names = {"Home University": "home.example.edu", "Abroad University": "abroad.example.edu"}
     queries = []

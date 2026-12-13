@@ -120,6 +120,16 @@ def _recovery_excerpt(text, limit=4000):
     return text[:limit].rsplit("\n", 1)[0] or text[:limit]
 
 
+def _home_excerpt(text):
+    rows = getattr(text, "rows", ())
+    if not rows:
+        return text
+    lines = dict.fromkeys(" | ".join(part for part in (code, name, f"{credits} CFU" if credits else "") if part)
+                          for _, name, credits, code, _ in rows)
+    header = _recovery_excerpt(text.original, 750)
+    return "\n".join([header, *lines, text.original])
+
+
 def _scoped_table_courses(text, program, level):
     subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
@@ -167,7 +177,8 @@ def extract_courses(documents, university_name, program="", level="", year="", a
             for course in extract_courses(remaining, university_name, program, level, year, abroad, _read_tables=False):
                 courses.setdefault(_course_key(course), course)
             return list(courses.values())
-    excerpts_by_source = [_relevant_section(text, program, level) if abroad else text for _, text in documents]
+    excerpts_by_source = [_relevant_section(text, program, level) if abroad else _home_excerpt(text)
+                          for _, text in documents]
     documents = [document for document, excerpt in zip(documents, excerpts_by_source) if excerpt]
     excerpts_by_source = [excerpt for excerpt in excerpts_by_source if excerpt]
     if not documents:
@@ -249,7 +260,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
             break
     for source, ((label, _), content) in enumerate(zip(documents, excerpts_by_source)):
         if source not in modeled_sources:
-            for course in _fallback_extract(content):
+            for course in _fallback_extract(content if abroad else documents[source][1]):
                 courses.setdefault(_course_key(course), {**course, "fonte": label})
     return list(courses.values())
 
