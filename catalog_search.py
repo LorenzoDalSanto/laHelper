@@ -1,4 +1,5 @@
 from concurrent.futures import ThreadPoolExecutor
+from time import monotonic
 import unicodedata
 from urllib.parse import unquote, urlsplit
 
@@ -21,6 +22,7 @@ NAVIGATION_TERMS = (
     "formazione", "onderwijs", "mobilita", "application", "erasmus", "corso di studi",
     "cosa studio", "incoming students", "student register",
 )
+DISCOVERY_BUDGET = 45
 
 
 def normalized(text):
@@ -59,7 +61,7 @@ def _is_pdf(url):
     return urlsplit(url).path.lower().endswith(".pdf")
 
 
-def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_match):
+def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_match, deadline):
     root = f"https://{domain}/"
     visited = set()
     frontier = [url for url, title in sorted(results.items(), key=rank, reverse=True)
@@ -67,7 +69,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
     localized = [f"https://www.{domain}/{lang}/" for lang in ("en", "english")] if abroad else []
     if not abroad and not any(subject_match(url) for url in frontier):
         for url in sitemap_links(f"https://www.{domain}/", domain,
-                                 lambda url: subject_match(url) and not wrong_level((url, "")))[:3]:
+                                 lambda url: subject_match(url) and not wrong_level((url, "")), deadline)[:3]:
             results.setdefault(url, "")
             if not _is_pdf(url):
                 frontier.insert(0, url)
@@ -87,13 +89,15 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
         programme = 4 if not abroad and any(term in label for term in ("corsi di laurea", "corso di studi")) else 0
         return rank(item) + exchange + admissions + programme
 
-    with ThreadPoolExecutor(max_workers=8) as pool:
+    pool = ThreadPoolExecutor(max_workers=8)
+    try:
         for _ in range(7 if abroad else 5):
-            if not frontier:
+            remaining = deadline - monotonic()
+            if not frontier or remaining <= 0:
                 break
             visited.update(frontier)
             next_pages = {}
-            for parent, links in zip(frontier, pool.map(read, frontier)):
+            for parent, links in zip(frontier, pool.map(read, frontier, timeout=remaining)):
                 parent_label = context_by_page.get(parent, results.get(parent, ""))
                 parent_is_catalog = any(term in normalized(unquote(parent) + " " + parent_label)
                                         for term in CATALOG_TERMS)
@@ -118,9 +122,14 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                             next_pages[url] = context
             frontier = [url for url, _ in sorted(next_pages.items(), key=navigation_rank, reverse=True)[:8]]
             context_by_page.update((url, next_pages[url]) for url in frontier)
+    except TimeoutError:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
 
 def search_catalogs(name, program, level, year="", abroad=False, limit=4):
+    deadline = monotonic() + DISCOVERY_BUDGET
     try:
         domain = university_domain(name)
     except (requests.RequestException, ValueError, KeyError):
@@ -154,10 +163,15 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         except (requests.RequestException, ValueError):
             return []
 
-    with ThreadPoolExecutor(max_workers=4) as pool:
-        for links in pool.map(search, queries):
+    pool = ThreadPoolExecutor(max_workers=4)
+    try:
+        for links in pool.map(search, queries, timeout=max(0, deadline - monotonic())):
             for url, title in links:
                 results.setdefault(url, title)
+    except TimeoutError:
+        pass
+    finally:
+        pool.shutdown(wait=False, cancel_futures=True)
 
     def wrong_home_level(item):
         if abroad:
@@ -191,7 +205,7 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         return (3 * subject + 6 * subject_match(text) + 4 * catalog - 8 * guidance +
                 3 * pdf_catalog + 3 * exchange)
 
-    if domain:
-        _follow_catalog_links(domain, results, rank, wrong_home_level, abroad, subject_match)
+    if domain and monotonic() < deadline:
+        _follow_catalog_links(domain, results, rank, wrong_home_level, abroad, subject_match, deadline)
     candidates = [item for item in results.items() if not wrong_home_level(item)]
     return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]

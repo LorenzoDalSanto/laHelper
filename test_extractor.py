@@ -1,10 +1,21 @@
 from types import SimpleNamespace
+from threading import Event
 
 import pytest
 from reportlab.lib import colors
 from reportlab.platypus import SimpleDocTemplate, Table
 
 import extractor
+
+
+def test_download_returns_at_deadline_even_when_connection_does_not(monkeypatch):
+    finished = Event()
+    monkeypatch.setattr(extractor, "_download_until", lambda *args: finished.wait(2))
+    try:
+        with pytest.raises(extractor.requests.Timeout, match="Tempo totale"):
+            extractor._download("https://example.edu/", 0.025)
+    finally:
+        finished.set()
 
 
 def test_catalog_links_resolve_relative_paths_and_keep_only_the_official_domain(monkeypatch):

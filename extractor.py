@@ -8,6 +8,9 @@ import ipaddress
 import os
 import re
 import socket
+from concurrent.futures import ThreadPoolExecutor
+from threading import BoundedSemaphore
+from time import monotonic
 from xml.etree import ElementTree
 from urllib.parse import urldefrag, urljoin, urlsplit
 
@@ -15,6 +18,9 @@ import idna
 import requests
 from bs4 import BeautifulSoup
 from requests.adapters import HTTPAdapter
+
+_DOWNLOAD_WORKERS = ThreadPoolExecutor(max_workers=16)
+_DOWNLOAD_SLOTS = BoundedSemaphore(16)
 
 try:
     import pdfplumber
@@ -85,7 +91,28 @@ def on_domain(url, domain):
 
 
 def _download(url, timeout, domain=""):
+    deadline = monotonic() + timeout
+    if not _DOWNLOAD_SLOTS.acquire(timeout=timeout):
+        raise requests.Timeout("Tempo totale di lettura della fonte superato")
+    future = _DOWNLOAD_WORKERS.submit(_download_until, url, deadline, domain)
+    future.add_done_callback(lambda _: _DOWNLOAD_SLOTS.release())
+    try:
+        return future.result(timeout=max(0, deadline - monotonic()))
+    except TimeoutError as exc:
+        future.cancel()
+        raise requests.Timeout("Tempo totale di lettura della fonte superato") from exc
+
+
+def _time_left(deadline):
+    remaining = deadline - monotonic()
+    if remaining <= 0:
+        raise requests.Timeout("Tempo totale di lettura della fonte superato")
+    return remaining
+
+
+def _download_until(url, deadline, domain):
     for _ in range(4):
+        _time_left(deadline)
         if domain and not on_domain(url, domain):
             raise ValueError("La fonte non appartiene al dominio ufficiale")
         pinned_urls, host_header, hostname = _pinned_source_url(url)
@@ -93,14 +120,18 @@ def _download(url, timeout, domain=""):
             session.trust_env = False
             if pinned_urls[0].startswith("https:"):
                 session.mount("https://", _PinnedTLS(hostname))
-            resp = _get_pinned_response(session, pinned_urls, host_header, timeout)
+            resp = _get_pinned_response(session, pinned_urls, host_header, _time_left(deadline))
             try:
                 if resp.is_redirect:
                     url = urljoin(url, resp.headers["Location"])
                     continue
                 resp.raise_for_status()
                 raw = bytearray()
-                for chunk in resp.iter_content(chunk_size=65536):
+                read = getattr(getattr(resp, "raw", None), "read1", None)
+                chunks = (iter(lambda: read(65536, decode_content=True), b"") if read
+                          else resp.iter_content(chunk_size=65536))
+                for chunk in chunks:
+                    _time_left(deadline)
                     raw.extend(chunk)
                     if len(raw) > 10 * 1024 * 1024:
                         raise ValueError("La fonte supera 10 MB")
@@ -127,10 +158,10 @@ def catalog_links(url, domain):
     return list(links.items())
 
 
-def sitemap_links(root, domain, matches):
+def sitemap_links(root, domain, matches, deadline):
     def read(url):
         try:
-            raw, _, _, _ = _download(url, 5, domain)
+            raw, _, _, _ = _download(url, min(5, _time_left(deadline)), domain)
             return ElementTree.fromstring(raw)
         except (requests.RequestException, OSError, ValueError, ElementTree.ParseError):
             return None

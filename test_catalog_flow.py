@@ -147,7 +147,7 @@ def test_programme_sitemap_seeds_targeted_home_catalog(monkeypatch):
     monkeypatch.setattr(catalog_search.requests, "get",
                         lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=""))
     monkeypatch.setattr(catalog_search, "sitemap_links",
-                        lambda root, domain, matches: [url for url in (programme, root) if matches(url)])
+                        lambda root, domain, matches, deadline: [url for url in (programme, root) if matches(url)])
     monkeypatch.setattr(catalog_search, "catalog_links",
                         lambda url, domain: [(plan, "Study plan")] if url == programme else [])
     assert catalog_search.search_catalogs("Example University", "Chemical Engineering", "Triennale")[0] == plan
