@@ -526,6 +526,17 @@ def test_exchange_coverage_preserves_unseen_credit_variants(monkeypatch):
     assert [(row["nome"], row["crediti"]) for row in rows] == [("Algorithms", 0), ("Databases", 9)]
 
 
+def test_exchange_coverage_matches_unknown_codes_and_credits_by_normalized_title(monkeypatch):
+    catalog = CatalogText(
+        "DATA SCIENCE\nAlgorithms\n" + "Guide information\n" * 500,
+        [("", "Data–Science", "", "", ""), ("", "Unseen course", "", "", "")],
+    )
+    responses = iter(['{"courses":', '{"courses":[{"nome":"Algorithms","fonte":0}]}'])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [row["nome"] for row in rows] == ["Algorithms", "Unseen course"]
+
+
 def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
     ai_client._other_anonymous_model.cache_clear()
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)

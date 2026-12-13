@@ -150,6 +150,7 @@ def _covered_course_keys(prefix, rows):
         if not amounts and "|" in line:
             amounts = [field.strip() for field in line.split("|") if re.fullmatch(_CREDIT_NUMBER, field.strip())]
         lines.append((f" {normalized(line)} ", {_parse_credits(amount) for amount in amounts}))
+    seen_titles = {line.strip() for line, _ in lines}
     codes_by_course = {}
     credits_by_course = {}
     for _, name, credits, code, _ in rows:
@@ -160,6 +161,8 @@ def _covered_course_keys(prefix, rows):
         if (*key, "") in covered and len(codes) == 1:
             covered.update((*key, code) for code in codes)
         for code in codes:
+            if not code and not key[1] and normalized(key[0]) in seen_titles:
+                covered.add((*key, code))
             if code and any(f" {normalized(key[0])} " in line and f" {normalized(code)} " in line
                             and (key[1] in amounts or (not amounts and len(credits_by_course[key[0], code]) == 1))
                             for line, amounts in lines):
