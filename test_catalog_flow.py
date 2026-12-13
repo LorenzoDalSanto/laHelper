@@ -462,6 +462,18 @@ def test_unseen_exchange_fallback_rows_respect_structured_exclusion_notes(monkey
     assert [row["nome"] for row in rows] == ["Databases", "Other course"]
 
 
+def test_exchange_fallback_preserves_codes_when_checking_modeled_rows(monkeypatch):
+    catalog = CatalogText(
+        "Core1 | Shared title | 6 ECTS\nDatabases\nAlgorithms | 4 CFU\n" + "Guide information\n" * 500,
+        [("", "Shared title", "6", "Core1", ""), ("", "Shared title", "6", "Core2", ""),
+         ("", "Algorithms", "4", "AL1", "")],
+    )
+    responses = iter(['{"courses":', '{"courses":[{"nome":"Databases","fonte":0}]}'])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row.get("codice")) for row in rows] == [("Databases", None), ("Shared title", "Core2")]
+
+
 def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
     ai_client._other_anonymous_model.cache_clear()
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)

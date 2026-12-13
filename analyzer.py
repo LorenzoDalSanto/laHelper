@@ -138,6 +138,24 @@ def _exchange_excluded(notes):
     return bool(re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", notes, re.I))
 
 
+def _covered_course_keys(prefix, rows):
+    covered = {_course_key(course) for course in _fallback_extract(prefix)}
+    if not rows:
+        return covered
+    lines = {f" {normalized(line)} " for line in prefix.splitlines()}
+    codes_by_course = {}
+    for _, name, credits, code, _ in rows:
+        key = name.casefold(), _parse_credits(credits)
+        codes_by_course.setdefault(key, set()).add(code.casefold())
+    for key, codes in codes_by_course.items():
+        if (*key, "") in covered and len(codes) == 1:
+            covered.update((*key, code) for code in codes)
+        for code in codes:
+            if code and any(f" {normalized(key[0])} " in line and f" {normalized(code)} " in line for line in lines):
+                covered.add((*key, code))
+    return covered
+
+
 def _scoped_table_courses(text, program, level):
     subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
@@ -277,12 +295,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                             if _exchange_excluded(" ".join(context.splitlines()[1:]))}
             excluded_titles = {name for name, _ in excluded}
             prefix = modeled_prefixes.get(source, "")
-            covered = {_course_key(course) for course in _fallback_extract(prefix)}
-            if not abroad and getattr(original, "rows", ()):
-                lines = set(prefix.splitlines())
-                covered = {(name.casefold(), _parse_credits(credits), code.casefold())
-                           for _, name, credits, code, _ in original.rows
-                           if _table_line(name, credits, code) in lines}
+            covered = _covered_course_keys(prefix, getattr(original, "rows", ()))
             for course in _fallback_extract(content if abroad else original):
                 if _course_key(course) in covered:
                     continue
