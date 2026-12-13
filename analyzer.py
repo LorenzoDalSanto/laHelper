@@ -178,8 +178,6 @@ def fuzzy_matches(home_courses, abroad_courses, threshold):
 
 
 def find_matches(courses_home, university_home, courses_abroad, university_abroad, threshold):
-    results = {(m["corso_casa"], m["corso_estero"]): m
-               for m in fuzzy_matches(courses_home, courses_abroad, threshold)}
     home_sample, abroad_sample = courses_home[:40], courses_abroad[:40]
 
     def compact(courses):
@@ -196,11 +194,23 @@ Rispondi {{"matches": [{{"casa": 0, "estero": 0, "similarita": 0, "motivazione":
 I campi casa ed estero sono gli indici, a partire da zero, degli insegnamenti nelle rispettive liste.
 """
     try:
-        for item in _json_response(prompt, MATCH_SYSTEM, "matches"):
-            h, a, score = int(item["casa"]), int(item["estero"]), int(item["similarita"])
-            if 0 <= h < len(home_sample) and 0 <= a < len(abroad_sample) and threshold <= score <= 100:
-                home, abroad = home_sample[h], abroad_sample[a]
-                results[(home["nome"], abroad["nome"])] = _match(home, abroad, score, str(item["motivazione"]))
+        items = _json_response(prompt, MATCH_SYSTEM, "matches")
     except (CompletionUnavailable, ValueError, KeyError, TypeError):
-        pass
+        return fuzzy_matches(courses_home, courses_abroad, threshold)
+
+    results = {}
+    valid_pair = False
+    for item in items:
+        try:
+            h, a, score = int(item["casa"]), int(item["estero"]), int(item["similarita"])
+            if 0 <= h < len(home_sample) and 0 <= a < len(abroad_sample) and 0 <= score <= 100:
+                valid_pair = True
+                if score < threshold:
+                    continue
+                home, abroad = home_sample[h], abroad_sample[a]
+                results[(h, a)] = _match(home, abroad, score, str(item.get("motivazione", "")))
+        except (ValueError, KeyError, TypeError, OverflowError):
+            continue
+    if items and not valid_pair:
+        return fuzzy_matches(courses_home, courses_abroad, threshold)
     return sorted(results.values(), key=lambda match: -match["similarita"])

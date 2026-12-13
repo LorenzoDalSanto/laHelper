@@ -215,3 +215,12 @@ def test_extraction_does_not_restore_courses_excluded_by_model(monkeypatch, resp
     monkeypatch.setattr("analyzer.get_completion", lambda *_: response)
     courses = extract_courses([("catalog", "Databases"), ("ineligible", "Physics - 6 ECTS")], "University")
     assert [course["nome"] for course in courses] == expected
+
+
+@pytest.mark.parametrize("response", [
+    '{"matches":[]}',
+    '{"matches":[{"casa":0,"estero":0,"similarita":20,"motivazione":"Different syllabi"}]}',
+])
+def test_semantic_match_rejection_is_not_overridden_by_identical_titles(monkeypatch, response):
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: response)
+    assert find_matches([{"nome": "Physics"}], "Home", [{"nome": "Physics"}], "Abroad", 60) == []
