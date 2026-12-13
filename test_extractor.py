@@ -3,7 +3,7 @@ from threading import Event
 
 import pytest
 from reportlab.lib import colors
-from reportlab.platypus import SimpleDocTemplate, Table
+from reportlab.platypus import Paragraph, SimpleDocTemplate, Table
 
 import extractor
 
@@ -86,6 +86,15 @@ def test_structured_courses_with_pending_or_blank_credits_are_retained():
         ["DB1", "Databases", ""], ["SY2", "Operating Systems", "Pending"],
     ])
     assert rows == [("", "Databases", "", "DB1", ""), ("", "Operating Systems", "", "SY2", "")]
+
+
+def test_pdf_exchange_exclusion_above_table_is_preserved(tmp_path):
+    path = tmp_path / "catalogue.pdf"
+    table = Table([["Course", "ECTS"], ["Databases", "6"]],
+                  style=[("GRID", (0, 0), (-1, -1), 1, colors.black)])
+    SimpleDocTemplate(str(path)).build([Paragraph("BSc Computing"),
+                                        Paragraph("Not available to exchange students."), table])
+    assert extractor.extract_from_pdf(path).rows[0][0] == "BSc Computing\nNot available to exchange students."
 
 
 def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):

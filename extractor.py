@@ -228,6 +228,7 @@ _TITLE_HEADERS = {"course", "course name", "course title", "course unit", "modul
 _CREDIT_HEADERS = {"ec", "e c", "ects", "ects credits", "credits", "credit", "cfu", "study points", "studiepunten", "sp"}
 _CODE_HEADERS = {"code", "course code", "module code", "codice", "codice insegnamento", "vakcode"}
 _LEVEL_HEADERS = {"cat", "category", "level", "cycle", "ciclo", "niveau"}
+_DEGREE_LABEL = re.compile(r"\b(?:bsc|msc|bachelor|master|triennale|magistrale)\b", re.I)
 
 
 def _header(cell):
@@ -248,8 +249,7 @@ def _structured_table(rows, context="", previous=None):
             columns = len(row), names[0], credit_cols[0], code, level
             continue
         nonempty = [cell.strip() for cell in row if cell and cell.strip()]
-        if len(nonempty) == 1 and re.search(r"\b(?:bsc|msc|bachelor|master|triennale|magistrale)\b",
-                                            nonempty[0].splitlines()[0], re.I):
+        if len(nonempty) == 1 and _DEGREE_LABEL.search(nonempty[0].splitlines()[0]):
             context = nonempty[0]
             continue
         if columns is None or len(row) != columns[0]:
@@ -272,6 +272,16 @@ def _unknown_credits(value):
     return (value or "").strip().casefold() in {"", "-", "–", "—", "pending", "tbd", "n/a", "da definire"}
 
 
+def _pdf_table_context(text, previous):
+    lines = text.splitlines()
+    for index, line in reversed(list(enumerate(lines))):
+        if _DEGREE_LABEL.search(line) and not re.search(r"\b(?:not|only|exchange|erasmus)\b", line, re.I):
+            previous, lines = line, lines[index + 1:]
+            break
+    notes = [line for line in lines if re.search(r"\b(?:exchange|erasmus)\b", line, re.I)]
+    return "\n".join(filter(None, (previous, *notes)))
+
+
 def extract_from_pdf(file_path) -> str:
     """Estrae il testo da un file PDF."""
     if _PDF_LIB is None:
@@ -290,10 +300,16 @@ def extract_from_pdf(file_path) -> str:
                     if t:
                         pages.append(t)
                     if columns or (t and re.search(r"\b(?:CFU|ECTS|EC|credits?|study points|studiepunten|course name)\b", t, re.I)):
-                        for table in page.extract_tables():
-                            records, (columns, context), partial = _structured_table(table, context, columns)
+                        bottom = page.bbox[1]
+                        for table in page.find_tables():
+                            top = table.bbox[1]
+                            if top > bottom:
+                                preceding = page.crop((page.bbox[0], bottom, page.bbox[2], top)).extract_text()
+                                context = _pdf_table_context(preceding or "", context)
+                            records, (columns, context), partial = _structured_table(table.extract(), context, columns)
                             credit_rows.extend(records)
                             incomplete.update(partial)
+                            bottom = table.bbox[3]
             return CatalogText("\n\n".join(pages).strip(), list(dict.fromkeys(credit_rows)), incomplete)
 
         else:  # pypdf2
