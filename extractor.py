@@ -43,11 +43,13 @@ def _pinned_source_url(url):
     public_ips = [getattr(addr, "ipv4_mapped", None) or addr for addr in addresses]
     if not public_ips or any(not addr.is_global or addr.is_multicast or addr.is_reserved for addr in public_ips):
         raise ValueError("L'indirizzo della fonte non è pubblico")
-    address = public_ips[0]
     port_suffix = f":{parts.port}" if parts.port is not None else ""
-    ip_netloc = f"[{address}]" if address.version == 6 else str(address)
     host = f"[{hostname}]" if ":" in hostname else hostname
-    return parts._replace(netloc=ip_netloc + port_suffix, fragment="").geturl(), host + port_suffix, hostname
+    pinned_urls = []
+    for address in dict.fromkeys(public_ips):
+        ip_netloc = f"[{address}]" if address.version == 6 else str(address)
+        pinned_urls.append(parts._replace(netloc=ip_netloc + port_suffix, fragment="").geturl())
+    return pinned_urls, host + port_suffix, hostname
 
 
 class _PinnedTLS(HTTPAdapter):
@@ -59,16 +61,27 @@ class _PinnedTLS(HTTPAdapter):
         super().init_poolmanager(*args, server_hostname=self.hostname, assert_hostname=self.hostname, **kwargs)
 
 
+def _get_pinned_response(session, urls, host, timeout):
+    for index, url in enumerate(urls):
+        try:
+            return session.get(url, headers={"Host": host}, timeout=timeout,
+                               allow_redirects=False, stream=True)
+        except requests.exceptions.SSLError:
+            raise
+        except requests.ConnectionError:
+            if index == len(urls) - 1:
+                raise
+
+
 def extract_from_url(url: str, timeout: int = 8) -> str:
     """Scarica il testo di una pagina HTML pubblica o di un PDF."""
     for _ in range(4):
-        pinned_url, host_header, hostname = _pinned_source_url(url)
+        pinned_urls, host_header, hostname = _pinned_source_url(url)
         with requests.Session() as session:
             session.trust_env = False
-            if pinned_url.startswith("https:"):
+            if pinned_urls[0].startswith("https:"):
                 session.mount("https://", _PinnedTLS(hostname))
-            resp = session.get(pinned_url, headers={"Host": host_header}, timeout=timeout,
-                               allow_redirects=False, stream=True)
+            resp = _get_pinned_response(session, pinned_urls, host_header, timeout)
             try:
                 if resp.is_redirect:
                     url = urljoin(url, resp.headers["Location"])

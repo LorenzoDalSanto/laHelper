@@ -57,3 +57,23 @@ def test_unicode_hostname_uses_the_same_nontransitional_idna_for_dns_host_and_tl
     monkeypatch.setattr(extractor.socket, "getaddrinfo", resolve)
     monkeypatch.setattr(extractor.requests.Session, "get", get)
     assert extractor.extract_from_url("https://faß.example/") == "Catalog"
+
+
+def test_fetch_tries_another_pinned_address_after_a_connection_timeout(monkeypatch):
+    urls = []
+    monkeypatch.setattr(extractor.socket, "getaddrinfo", lambda host, port, **_: [
+        (None, None, None, None, (ip, port)) for ip in ("93.184.216.34", "93.184.216.35")
+    ])
+
+    def get(session, url, **kwargs):
+        urls.append(url)
+        assert kwargs["headers"]["Host"] == "example.edu"
+        if len(urls) == 1:
+            raise extractor.requests.ConnectTimeout()
+        return SimpleNamespace(is_redirect=False, raise_for_status=lambda: None,
+                               iter_content=lambda **_: [b"<p>Catalog</p>"], headers={},
+                               encoding="utf-8", close=lambda: None)
+
+    monkeypatch.setattr(extractor.requests.Session, "get", get)
+    assert extractor.extract_from_url("https://example.edu/catalog") == "Catalog"
+    assert urls == ["https://93.184.216.34/catalog", "https://93.184.216.35/catalog"]
