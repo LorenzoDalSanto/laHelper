@@ -52,6 +52,26 @@ def test_exchange_excerpt_prefers_actual_program_section_over_toc():
     assert _relevant_section(text, "Computer Science", "Triennale") == "BSc Computer Science\nData Structures"
 
 
+def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    queried = []
+
+    def search(url, *, params, **kwargs):
+        query = params["p"]
+        queried.append(query)
+        link = ('<li><a href="https://example.edu/course-list.pdf">Computer Science course list</a></li>'
+                if "Computer Science" in query else "")
+        return SimpleNamespace(raise_for_status=lambda: None, text=f'<div id="web"><ol>{link}</ol></div>')
+
+    monkeypatch.setattr(catalog_search.requests, "get", search)
+    assert catalog_search.search_catalogs("Destination", "Ingegneria Informatica", "Triennale", abroad=True) == [
+        "https://example.edu/course-list.pdf",
+    ]
+    assert any("Computer Engineering Bachelor" in query for query in queried)
+    assert _relevant_section("Introduction\nBSc Computer Science\nData Structures",
+                             "Ingegneria Informatica", "Triennale").startswith("BSc Computer Science")
+
+
 def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
     names = {"Home University": "home.example.edu", "Abroad University": "abroad.example.edu"}
     queries = []

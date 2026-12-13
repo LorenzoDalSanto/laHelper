@@ -4,6 +4,10 @@ from urllib.parse import urlsplit
 import requests
 from bs4 import BeautifulSoup
 
+EXCHANGE_SUBJECTS = {
+    "ingegneria informatica": ("Computer Engineering", "Computer Science"),
+}
+
 
 def normalized(text):
     text = unicodedata.normalize("NFKD", text.casefold())
@@ -44,9 +48,14 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         domain = ""
 
     reference = f"site:{domain}" if domain else f'"{name}"'
+    subjects = (program,)
     if abroad:
+        subjects = EXCHANGE_SUBJECTS.get(normalized(program), subjects)
         search_level = {"Triennale": "Bachelor", "Magistrale": "Master"}.get(level, level)
-        queries = [f"{reference} {program} {search_level} exchange course catalog", f"{reference} exchange courses"]
+        queries = [f"{reference} {subjects[0]} {search_level} exchange course catalog"]
+        if subjects[0]:
+            queries.append(f"{reference} {subjects[-1]} exchange course list filetype:pdf")
+        queries.append(f"{reference} exchange courses")
     else:
         terms = "piano di studi insegnamenti" if level in {"Triennale", "Magistrale"} else "course catalog study plan"
         queries = [f"{reference} {program} {terms} {level}"]
@@ -77,13 +86,16 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
     def rank(item):
         url, title = item
         text = normalized(title + " " + url)
-        subject = sum(word in text.split() for word in normalized(program).split() if len(word) > 2)
+        words = set(text.split())
+        subject = max(sum(word in words for word in normalized(name).split() if len(word) > 2)
+                      for name in subjects)
         catalog = any(term in text for term in (
             "piano di studi", "study plan", "course catalog", "course list", "exchange students courses",
             "insegnamenti", "curriculum",
         ))
         guidance = any(term in text for term in ("istruzioni", "factsheet", "research"))
-        return 3 * subject + 2 * catalog - 3 * guidance
+        pdf_catalog = abroad and catalog and urlsplit(url).path.lower().endswith(".pdf")
+        return 3 * subject + 2 * catalog - 3 * guidance + 2 * pdf_catalog
 
     candidates = [item for item in results.items() if not wrong_home_level(item)]
     return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]

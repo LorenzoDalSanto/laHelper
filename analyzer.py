@@ -8,7 +8,7 @@ import re
 from difflib import SequenceMatcher
 
 from ai_client import CompletionUnavailable, get_completion
-from catalog_search import normalized
+from catalog_search import EXCHANGE_SUBJECTS, normalized
 
 
 FIELDS = ("nome", "ciclo", "lingua", "crediti", "descrizione")
@@ -75,16 +75,18 @@ def _json_response(prompt, system, field):
 
 
 def _relevant_section(text, program, level):
-    subject = set(normalized(program).split())
+    subjects = [set(normalized(name).split())
+                for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
-    if not subject or not degrees:
+    if not any(subjects) or not degrees:
         return text
     lines = text.splitlines()
     for i, heading in enumerate(lines):
         if "." * 3 in heading or len(heading) > 110:
             continue
         words = set(normalized(heading).split())
-        if subject <= words and degrees & words and len(words - subject - degrees) <= 3:
+        if degrees & words and any(subject <= words and len(words - subject - degrees) <= 3
+                                   for subject in subjects):
             return "\n".join(lines[i:])
     return text
 
