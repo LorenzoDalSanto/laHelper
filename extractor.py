@@ -183,7 +183,7 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
 
 class CatalogText(str):
     def __new__(cls, text, rows, incomplete=()):
-        rendered = "\n".join(dict.fromkeys(f"{name} | {credits} CFU" for _, name, credits, _, _ in rows))
+        rendered = "\n".join(dict.fromkeys(f"{name} | {credits} CFU" for _, name, credits, _, _ in rows if credits))
         instance = super().__new__(cls, "\n\n".join(part for part in (text, rendered) if part))
         instance.original = text
         instance.rows = rows
@@ -220,18 +220,25 @@ def _structured_table(rows, context="", previous=None):
         if len(nonempty) == 1 and re.search(r"\b(?:bsc|msc|bachelor|master|triennale|magistrale)\b",
                                             nonempty[0].splitlines()[0], re.I):
             context = nonempty[0]
+            continue
         if columns is None or len(row) != columns[0]:
             continue
         _, title, credit, code, level = columns
         name = " ".join(re.sub(r"-\s*\n\s*", "-", row[title] or "").split())
         amount = re.fullmatch(r"([0-9]{1,2}(?:[.,][0-9]+)?)(?:\s*(?:ECTS|CFU|EC))?", (row[credit] or "").strip(), re.I)
         code_value = (row[code] or "").strip().rstrip("*") if code is not None else ""
-        if (amount and (not name or name.endswith("-"))) or (name and code_value and not amount):
+        pending = _unknown_credits(row[credit])
+        if (amount and not name) or (name and (name.endswith("-") or (code_value and not amount and not pending))):
             incomplete.add(context)
-        elif name and amount:
+        elif name and (amount or (pending and (code_value or code is None) and
+                                  not re.search(r"\b(?:year|semester|anno|semestre)\b", name, re.I))):
             level_value = (row[level] or "").strip() if level is not None else ""
-            records.append((context, name, amount[1], code_value, level_value))
+            records.append((context, name, amount[1] if amount else "", code_value, level_value))
     return records, (columns, context), incomplete
+
+
+def _unknown_credits(value):
+    return (value or "").strip().casefold() in {"", "-", "–", "—", "pending", "tbd", "n/a", "da definire"}
 
 
 def extract_from_pdf(file_path) -> str:

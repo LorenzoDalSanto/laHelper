@@ -69,6 +69,14 @@ def test_html_exchange_exclusion_before_table_is_preserved(monkeypatch):
     )
 
 
+def test_structured_courses_with_pending_or_blank_credits_are_retained():
+    rows, _, _ = extractor._structured_table([
+        ["Course Code", "Course Title", "ECTS"],
+        ["DB1", "Databases", ""], ["SY2", "Operating Systems", "Pending"],
+    ])
+    assert rows == [("", "Databases", "", "DB1", ""), ("", "Operating Systems", "", "SY2", "")]
+
+
 def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):
     answers = iter(["93.184.216.34", "127.0.0.1"])
     resolutions = []
