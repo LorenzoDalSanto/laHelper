@@ -250,3 +250,13 @@ def test_same_title_courses_with_different_credits_or_codes_are_distinct(monkeyp
     ]}""")
     courses = extract_courses([("catalog", "Physics P101 P102")], "University")
     assert [(c["crediti"], c["codice"]) for c in courses] == [(6, "P101"), (9, "P101"), (6, "P102")]
+
+
+@pytest.mark.parametrize("catalog", ["Physics - 7.5 ECTS", "Physics - 7,5 CFU",
+                                    "nome,crediti\nPhysics,\"7,5\"", "nome,crediti\nPhysics,7.5"])
+def test_fallback_preserves_fractional_credits_in_csv(monkeypatch, catalog):
+    monkeypatch.setattr(ai_client.config, "COMPLETION_URL", "")
+    courses = extract_courses([("catalog", catalog)], "University")
+    assert [course["crediti"] for course in courses] == [7.5]
+    exported = list(csv.DictReader(StringIO(courses_to_csv(courses, "University"))))
+    assert exported[0]["crediti"] == "7.5"

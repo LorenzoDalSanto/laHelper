@@ -25,6 +25,16 @@ MATCH_SYSTEM = (
     "livello e crediti, non soltanto parole in comune. Rispondi in JSON."
 )
 logger = logging.getLogger(__name__)
+_CREDIT_NUMBER = r"[0-9]+(?:[.,][0-9]+)?"
+
+
+def _parse_credits(value):
+    value = str(value).strip()
+    if not re.fullmatch(_CREDIT_NUMBER, value):
+        return 0
+    if "." in value or "," in value:
+        return float(value.replace(",", "."))
+    return int(value)
 
 
 def _course(name, cycle="N/D", language="N/D", credits=0, description="", code=None):
@@ -44,16 +54,15 @@ def _fallback_extract(text):
         for row in reader:
             name = (row["nome"] or "").strip()
             if name:
-                credits = (row.get("crediti") or "").strip()
                 yield _course(name, row.get("ciclo") or "N/D", row.get("lingua") or "N/D",
-                              int(credits) if credits.isdecimal() else 0, row.get("descrizione") or "",
+                              _parse_credits(row.get("crediti")), row.get("descrizione") or "",
                               row.get("codice"))
         return
 
     for line in text.splitlines():
-        m = re.fullmatch(r"(.{4,160}?)\s*[-–:|]\s*([1-9]\d?)\s*(?:ECTS|CFU)\s*", line, re.I)
+        m = re.fullmatch(rf"(.{{4,160}}?)\s*[-–:|]\s*({_CREDIT_NUMBER})\s*(?:ECTS|CFU)\s*", line, re.I)
         if m:
-            yield _course(m[1].strip(" -–:|"), credits=int(m[2]))
+            yield _course(m[1].strip(" -–:|"), credits=_parse_credits(m[2]))
 
 
 def _json_response(prompt, system, field):
@@ -125,9 +134,8 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 title = normalized(name)
                 if not title or not 0 <= source < source_count or f" {title} " not in source_text[source]:
                     continue
-                credits = item.get("crediti", 0)
                 course = _course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
-                                 int(credits) if str(credits).isdecimal() else 0, str(item.get("descrizione") or ""),
+                                 _parse_credits(item.get("crediti")), str(item.get("descrizione") or ""),
                                  item.get("codice"))
                 courses[_course_key(course)] = {**course, "fonte": documents[source][0]}
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
