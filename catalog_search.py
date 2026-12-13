@@ -62,6 +62,16 @@ def _is_pdf(url):
     return urlsplit(url).path.lower().endswith(".pdf")
 
 
+def _degree_levels(label):
+    words = normalized(label).split()
+    levels = set()
+    if any(word.startswith("triennal") or word in {"bachelor", "bsc"} for word in words):
+        levels.add("bachelor")
+    if any(word.startswith("magistral") or word in {"master", "msc"} for word in words):
+        levels.add("master")
+    return levels
+
+
 def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_match, deadline):
     root = f"https://{domain}/"
     visited = set()
@@ -115,17 +125,23 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     is_subject = subject_match(label)
                     academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
                                                                    "exchange", "incoming", "programme"))
-                    if (url in visited or wrong_level((url, title)) or
+                    if not abroad and wrong_level((url, title)):
+                        if (is_catalog or catalog_pdf) and url in results:
+                            results[url] = title
+                        continue
+                    if (url in visited or
                             not (is_catalog or catalog_pdf or is_subject or
                                  any(term in label for term in NAVIGATION_TERMS))):
                         continue
                     parent_context = f"{parent_label} {unquote(parent)}"
+                    link_levels = _degree_levels(label) if not abroad else set()
+                    inherit = not link_levels or _degree_levels(parent_context) <= link_levels
                     context = title
-                    if ((is_catalog or catalog_pdf or academic_link) and subject_match(parent_context)
+                    if inherit and ((is_catalog or catalog_pdf or academic_link) and subject_match(parent_context)
                             or abroad and is_catalog and "exchange" in normalized(parent_context)):
                         context = f"{title} {parent_context}".strip()
                     if is_catalog or catalog_pdf:
-                        if pdf and parent_is_catalog:
+                        if inherit and pdf and parent_is_catalog:
                             context = f"{context} {unquote(parent)}"
                         existing = results.get(url, "")
                         if context and normalized(context) not in normalized(existing):
@@ -194,13 +210,11 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
     def wrong_home_level(item):
         if abroad:
             return False
-        words = normalized(" ".join(item)).split()
-        bachelor = any(word.startswith("triennal") or word in {"bachelor", "bsc"} for word in words)
-        master = any(word.startswith("magistral") or word in {"master", "msc"} for word in words)
+        levels = _degree_levels(unquote(" ".join(item)))
         if normalized(level) in {"triennale", "bachelor"}:
-            return master and not bachelor
+            return levels == {"master"}
         if normalized(level) in {"magistrale", "master"}:
-            return bachelor and not master
+            return levels == {"bachelor"}
         return False
 
     subject_terms = [set(normalized(name).split()) for name in subjects]
