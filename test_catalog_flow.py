@@ -449,6 +449,19 @@ def test_successful_short_retry_preserves_unseen_fallback_rows(monkeypatch, stru
     assert "Omitted by model" not in result
 
 
+def test_unseen_exchange_fallback_rows_respect_structured_exclusion_notes(monkeypatch):
+    heading = "BSc Computing"
+    catalog = CatalogText(
+        f"{heading}\nDatabases\n" + "Catalog information\n" * 500
+        + "Restricted course | 6 CFU\nOther course | 5 CFU",
+        [(heading + "\nNot open to exchange students.", "Restricted course", "6", "RC1", "BSc")],
+    )
+    responses = iter(['{"courses":', '{"courses":[{"nome":"Databases","fonte":0}]}'])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [row["nome"] for row in rows] == ["Databases", "Other course"]
+
+
 def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
     ai_client._other_anonymous_model.cache_clear()
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)

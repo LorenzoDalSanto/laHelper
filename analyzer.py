@@ -134,6 +134,10 @@ def _home_excerpt(text):
     return "\n".join([header, *lines, text.original])
 
 
+def _exchange_excluded(notes):
+    return bool(re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", notes, re.I))
+
+
 def _scoped_table_courses(text, program, level):
     subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
     degrees = LEVEL_NAMES.get(normalized(level), set())
@@ -159,7 +163,7 @@ def _scoped_table_courses(text, program, level):
             if named_degrees and not degrees & named_degrees:
                 continue
         description = " ".join(notes)
-        if re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", description, re.I):
+        if _exchange_excluded(description):
             continue
         yield _course(name, _table_cycle(row_level or (level if degrees & context_degree else "")), credits=_parse_credits(credits),
                       description=description, code=code)
@@ -266,6 +270,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
             break
     for source, ((label, original), content) in enumerate(zip(documents, excerpts_by_source)):
         if source not in modeled_prefixes or modeled_prefixes[source] != content:
+            excluded = set()
+            if abroad:
+                excluded = {(normalized(name), code.casefold())
+                            for context, name, _, code, _ in getattr(original, "rows", ())
+                            if _exchange_excluded(" ".join(context.splitlines()[1:]))}
+            excluded_titles = {name for name, _ in excluded}
             prefix = modeled_prefixes.get(source, "")
             covered = {_course_key(course) for course in _fallback_extract(prefix)}
             if not abroad and getattr(original, "rows", ()):
@@ -276,6 +286,12 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
             for course in _fallback_extract(content if abroad else original):
                 if _course_key(course) in covered:
                     continue
+                if abroad:
+                    name = normalized(course["nome"])
+                    code = course.get("codice", "").casefold()
+                    if (_exchange_excluded(course["descrizione"]) or (name, code) in excluded
+                            or (not code and name in excluded_titles)):
+                        continue
                 courses.setdefault(_course_key(course), {**course, "fonte": label})
     return list(courses.values())
 
