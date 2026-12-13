@@ -120,11 +120,15 @@ def _recovery_excerpt(text, limit=4000):
     return text[:limit].rsplit("\n", 1)[0] or text[:limit]
 
 
+def _table_line(name, credits, code):
+    return " | ".join(part for part in (code, name, f"{credits} CFU" if credits else "") if part)
+
+
 def _home_excerpt(text):
     rows = getattr(text, "rows", ())
     if not rows:
         return text
-    lines = dict.fromkeys(" | ".join(part for part in (code, name, f"{credits} CFU" if credits else "") if part)
+    lines = dict.fromkeys(_table_line(name, credits, code)
                           for _, name, credits, code, _ in rows)
     header = _recovery_excerpt(text.original, 750)
     return "\n".join([header, *lines, text.original])
@@ -189,7 +193,7 @@ def extract_courses(documents, university_name, program="", level="", year="", a
         extra = min(remaining, len(text) - lengths[i])
         lengths[i] += extra
         remaining -= extra
-    excerpts = "\n\n".join(f"Fonte {i}:\n{text[:lengths[i]]}" for i, text in enumerate(excerpts_by_source))
+    initial = {i: _recovery_excerpt(text, lengths[i]) for i, text in enumerate(excerpts_by_source)}
     restriction = (
         "Dai priorità all'area disciplinare e al livello indicato; se la fonte esclude gli studenti "
         "in scambio per un insegnamento, non includerlo. Se invece il corso è aperto agli studenti "
@@ -208,18 +212,18 @@ Aggiungi il campo "codice" solo se la fonte riporta il codice dell'insegnamento.
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
 """
-    modeled_sources = set()
+    modeled_prefixes = {}
     listed_credits = {}
     for source, (_, text) in enumerate(documents):
         for course in _fallback_extract(text):
             if course["crediti"]:
                 key = source, normalized(course["nome"]), course.get("codice", "").casefold()
                 listed_credits.setdefault(key, set()).add(course["crediti"])
-    source_text = [f" {normalized(content)} " for content in excerpts_by_source]
-    attempts = [(excerpts, range(len(documents)))]
-    attempts.extend((f"Fonte 0:\n{_recovery_excerpt(text)}", (source,))
-                    for source, text in enumerate(excerpts_by_source[:2]))
-    for attempt, (excerpt, source_indices) in enumerate(attempts, 1):
+    attempts = [initial, *({i: _recovery_excerpt(text)} for i, text in enumerate(excerpts_by_source[:2]))]
+    for attempt, prefixes in enumerate(attempts, 1):
+        source_indices = list(prefixes)
+        excerpt = "\n\n".join(f"Fonte {i}:\n{text}" for i, text in enumerate(prefixes.values()))
+        source_text = {source: f" {normalized(text)} " for source, text in prefixes.items()}
         try:
             model = alternative_anonymous_model() if attempt > 1 else ""
             items = _json_response(prompt + excerpt + "\n", EXTRACT_SYSTEM, "courses", model)
@@ -255,12 +259,23 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
         logger.info("Estrazione: %d righe modello, %d corsi verificati, tentativo %d",
                     len(items), len(courses), attempt)
         if not items or courses:
-            modeled_sources.update(source_indices)
+            for source, prefix in prefixes.items():
+                if len(prefix) > len(modeled_prefixes.get(source, "")):
+                    modeled_prefixes[source] = prefix
         if courses:
             break
-    for source, ((label, _), content) in enumerate(zip(documents, excerpts_by_source)):
-        if source not in modeled_sources:
-            for course in _fallback_extract(content if abroad else documents[source][1]):
+    for source, ((label, original), content) in enumerate(zip(documents, excerpts_by_source)):
+        if source not in modeled_prefixes or modeled_prefixes[source] != content:
+            prefix = modeled_prefixes.get(source, "")
+            covered = {_course_key(course) for course in _fallback_extract(prefix)}
+            if not abroad and getattr(original, "rows", ()):
+                lines = set(prefix.splitlines())
+                covered = {(name.casefold(), _parse_credits(credits), code.casefold())
+                           for _, name, credits, code, _ in original.rows
+                           if _table_line(name, credits, code) in lines}
+            for course in _fallback_extract(content if abroad else original):
+                if _course_key(course) in covered:
+                    continue
                 courses.setdefault(_course_key(course), {**course, "fonte": label})
     return list(courses.values())
 

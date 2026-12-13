@@ -421,6 +421,34 @@ def test_invalid_catalog_json_retries_smaller_line_bounded_excerpt(monkeypatch):
     assert prompts[1].rstrip().endswith("Catalog information")
 
 
+@pytest.mark.parametrize("structured", [False, True])
+def test_successful_short_retry_preserves_unseen_fallback_rows(monkeypatch, structured):
+    rows = [("Databases", "6", "DB1"), ("Omitted by model", "4", "OM1")]
+    rows += [(f"Course with a long catalogue description {i}", "3", f"C{i}") for i in range(100)]
+    rows.append(("Operating Systems", "5", "OS1"))
+    if structured:
+        catalog = CatalogText("Computing study plan", [("", *row, "") for row in rows])
+    else:
+        catalog = "\n".join(f"{name} - {credits} ECTS" for name, credits, _ in rows)
+    responses = iter([
+        '{"courses":',
+        '{"courses":[{"nome":"Databases","crediti":6,"fonte":0'
+        + (',"codice":"DB1"' if structured else '') + '}]}',
+    ])
+
+    def complete(prompt, system):
+        response = next(responses)
+        if response.endswith("]}"):
+            assert "Omitted by model" in prompt and "Operating Systems" not in prompt
+        return response
+
+    monkeypatch.setattr("analyzer.get_completion", complete)
+    result = {course["nome"]: course["crediti"] for course in extract_courses([("catalog", catalog)], "University")}
+    assert result["Databases"] == 6
+    assert result["Operating Systems"] == 5
+    assert "Omitted by model" not in result
+
+
 def test_retry_uses_a_different_advertised_anonymous_model(monkeypatch):
     ai_client._other_anonymous_model.cache_clear()
     monkeypatch.setattr(ai_client.config, "COMPLETION_URL", ai_client.config.POLLINATIONS_URL)
