@@ -101,6 +101,22 @@ def test_official_domain_links_supply_course_pdf_when_search_has_no_results(monk
     )
 
 
+def test_exchange_catalog_context_ranks_subject_pdf_without_catalog_in_its_name(monkeypatch):
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=""))
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda url, domain: {
+        "https://www.example.edu/en/": [
+            ("https://www.example.edu/education", "Education"),
+            ("https://www.example.edu/bachelor-brochure.pdf", "Bachelor brochure"),
+        ],
+        "https://www.example.edu/education": [("https://www.example.edu/exchange-courses", "Exchange courses")],
+        "https://www.example.edu/exchange-courses": [("https://docs.example.edu/2026.pdf", "Computing")],
+    }.get(url, []))
+    urls = catalog_search.search_catalogs("University", "Computing", "Triennale", abroad=True)
+    assert urls == ["https://docs.example.edu/2026.pdf", "https://www.example.edu/exchange-courses"]
+
+
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")

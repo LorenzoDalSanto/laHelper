@@ -16,7 +16,8 @@ CATALOG_TERMS = (
 )
 NAVIGATION_TERMS = (
     "exchange", "incoming", "international", "education", "admission", "didattica",
-    "corsi di laurea", "programmes", "programs", "bachelor", "studies",
+    "corsi di laurea", "programmes", "programs", "bachelor", "studies", "studiare",
+    "formazione", "onderwijs", "mobilita",
 )
 
 
@@ -56,14 +57,15 @@ def _is_pdf(url):
     return urlsplit(url).path.lower().endswith(".pdf")
 
 
-def _follow_catalog_links(domain, results, rank, wrong_level):
+def _follow_catalog_links(domain, results, rank, wrong_level, abroad):
     root = f"https://{domain}/"
     visited = set()
     frontier = []
     for url, title in sorted(results.items(), key=rank, reverse=True):
         if not _is_pdf(url) and not wrong_level((url, title)):
             frontier.append(url)
-    frontier = list(dict.fromkeys([*frontier[:5], root]))
+    localized = [f"https://www.{domain}/{lang}/" for lang in ("en", "english")] if abroad else []
+    frontier = list(dict.fromkeys([*frontier[:3], root, *localized]))
 
     def read(url):
         try:
@@ -71,26 +73,35 @@ def _follow_catalog_links(domain, results, rank, wrong_level):
         except (requests.RequestException, OSError, ValueError):
             return []
 
+    def navigation_rank(item):
+        label = normalized(" ".join(item))
+        return rank(item) + (4 if abroad and any(term in label for term in
+                            ("incoming", "admission", "exchange", "student mobility")) else 0)
+
     with ThreadPoolExecutor(max_workers=6) as pool:
-        for _ in range(3):
+        for _ in range(4):
             if not frontier:
                 break
             visited.update(frontier)
             next_pages = {}
             for parent, links in zip(frontier, pool.map(read, frontier)):
+                parent_label = results.get(parent, "")
+                parent_is_catalog = any(term in normalized(unquote(parent) + " " + parent_label)
+                                        for term in CATALOG_TERMS)
                 for url, title in links:
                     label = normalized(unquote(url) + " " + title)
                     is_catalog = any(term in label for term in CATALOG_TERMS)
+                    pdf = _is_pdf(url)
+                    catalog_pdf = pdf and parent_is_catalog
                     if (url in visited or wrong_level((url, title)) or
-                            not (is_catalog or any(term in label for term in NAVIGATION_TERMS))):
+                            not (is_catalog or catalog_pdf or any(term in label for term in NAVIGATION_TERMS))):
                         continue
-                    if is_catalog or _is_pdf(url):
-                        context = results.get(parent, "")
-                        results.setdefault(url, f"{title} {context}".strip()
-                                           if is_catalog and _is_pdf(url) else title)
-                    if not _is_pdf(url):
+                    if is_catalog or catalog_pdf:
+                        context = f"{parent_label} {unquote(parent)}" if pdf else ""
+                        results.setdefault(url, f"{title} {context}".strip())
+                    if not pdf:
                         next_pages.setdefault(url, title)
-            frontier = [url for url, _ in sorted(next_pages.items(), key=rank, reverse=True)[:6]]
+            frontier = [url for url, _ in sorted(next_pages.items(), key=navigation_rank, reverse=True)[:6]]
 
 
 def search_catalogs(name, program, level, year="", abroad=False, limit=4):
@@ -149,6 +160,6 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         return 3 * subject + 3 * catalog - 4 * guidance + 3 * pdf_catalog + 2 * exchange
 
     if domain:
-        _follow_catalog_links(domain, results, rank, wrong_home_level)
+        _follow_catalog_links(domain, results, rank, wrong_home_level, abroad)
     candidates = [item for item in results.items() if not wrong_home_level(item)]
     return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]
