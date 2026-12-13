@@ -70,6 +70,22 @@ def test_labelled_course_guide_cells_keep_section_and_credit_columns(monkeypatch
     ]
 
 
+def test_class_labelled_exchange_levels_filter_out_wrong_cycle(monkeypatch):
+    from analyzer import extract_courses
+
+    monkeypatch.setattr(extractor, "_download", lambda *args: (
+        b'<h2>Computing exchange courses</h2><table>'
+        b'<tr><td class="unit-title">Databases</td><td class="unit-credits">6</td>'
+        b'<td class="unit-level">BSc</td></tr>'
+        b'<tr><td class="unit-title">Advanced Databases</td><td class="unit-credits">6</td>'
+        b'<td class="unit-level">MSc</td></tr></table>',
+        "text/html", "utf-8", "https://example.edu/catalog",
+    ))
+    catalog = extractor.extract_from_url("https://example.edu/catalog")
+    courses = extract_courses([("Guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row["ciclo"]) for row in courses] == [("Databases", "Triennale")]
+
+
 def test_split_pdf_cells_are_joined_and_incomplete_rows_are_marked(tmp_path):
     path = tmp_path / "exchange.pdf"
     table = Table([["BSc Computing", "", ""], ["Code", "Course Title", "ECTS"],
