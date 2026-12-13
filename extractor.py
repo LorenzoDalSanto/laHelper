@@ -151,12 +151,14 @@ def catalog_links(url, domain):
         return []
     soup = BeautifulSoup(raw, "html.parser", from_encoding=encoding)
     links = {}
+    page = urldefrag(final_url).url
     for anchor in soup.select("a[href]"):
         try:
-            target = urldefrag(urljoin(final_url, anchor["href"]))[0]
+            target = urljoin(final_url, anchor["href"])
+            target_page = urldefrag(target).url
         except ValueError:
             continue
-        if target != final_url and on_domain(target, domain):
+        if target_page != page and on_domain(target, domain):
             title = anchor.get_text(" ", strip=True) or anchor.get("title", "")
             links.setdefault(target, title)
     return list(links.items())

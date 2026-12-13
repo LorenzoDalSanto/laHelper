@@ -2,7 +2,7 @@ from concurrent.futures import ThreadPoolExecutor, TimeoutError
 import re
 from time import monotonic
 import unicodedata
-from urllib.parse import unquote, urlsplit
+from urllib.parse import unquote, urldefrag, urlsplit
 
 import requests
 from bs4 import BeautifulSoup
@@ -120,7 +120,10 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                 parent_label = context_by_page.get(parent, results.get(parent, ""))
                 parent_is_catalog = any(term in normalized(unquote(parent) + " " + parent_label)
                                         for term in CATALOG_TERMS)
-                for url, title in links:
+                for target, title in links:
+                    url, fragment = urldefrag(target)
+                    if url == urldefrag(parent).url:
+                        continue
                     path = unquote(urlsplit(url).path)
                     label = normalized(path + " " + title)
                     if any(term in label for term in ("shibboleth", "login keycloak", "contact form")):
@@ -132,7 +135,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
                                                                    "exchange", "incoming", "programme"))
                     if not abroad and wrong_level((url, title)):
-                        if ((is_catalog or catalog_pdf) and url in results
+                        if (not fragment and (is_catalog or catalog_pdf) and url in results
                                 and (_degree_levels(results[url]) != {"bachelor", "master"}
                                      or _explicitly_single_degree(title))):
                             results[url] = title
@@ -143,8 +146,9 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                         continue
                     parent_context = f"{parent_label} {unquote(parent)}"
                     link_levels = _degree_levels(label) if not abroad else set()
-                    inherit = not link_levels or _degree_levels(parent_context) <= link_levels
-                    context = title
+                    inherit = ((abroad or not fragment)
+                               and (not link_levels or _degree_levels(parent_context) <= link_levels))
+                    context = "" if fragment and not abroad and _degree_levels(title) else title
                     if inherit and ((is_catalog or catalog_pdf or academic_link) and subject_match(parent_context)
                             or abroad and is_catalog and "exchange" in normalized(parent_context)):
                         context = f"{title} {parent_context}".strip()

@@ -26,7 +26,7 @@ def test_catalog_links_resolve_relative_paths_and_keep_only_the_official_domain(
         "text/html", "utf-8", "https://www.example.edu/program/index.html",
     ))
     assert extractor.catalog_links("https://example.edu/", "example.edu") == [
-        ("https://www.example.edu/course-plan.pdf", "Study plan"),
+        ("https://www.example.edu/course-plan.pdf#page=2", "Study plan"),
         ("https://docs.example.edu/exchange", "Exchange"),
     ]
 
