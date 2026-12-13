@@ -65,8 +65,13 @@ def test_auto_discovery_optional_sources_and_pdf(monkeypatch, tmp_path):
         query = params["p"]
         queries.append(query)
         domain = query.split()[0].removeprefix("site:")
-        return SimpleNamespace(raise_for_status=lambda: None,
-                               text=f'<div id="web"><ol><li><a href="https://{domain}/catalog">Catalog</a></li></ol></div>')
+        return SimpleNamespace(raise_for_status=lambda: None, text=f"""
+            <div id="web"><ol>
+              <li><a href="https://{domain}/catalog">Catalog</a></li>
+              {"<li><a href='https://home.example.edu/lauree-magistrali/computing'>Computing</a></li>"
+               if "home.example.edu" == domain else ""}
+            </ol></div>
+        """)
 
     def completion_response(url, *, json, **kwargs):
         assert "headers" not in kwargs

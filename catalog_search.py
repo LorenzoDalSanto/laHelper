@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 import requests
 from bs4 import BeautifulSoup
 
+
 def normalized(text):
     text = unicodedata.normalize("NFKD", text.lower())
     return " ".join(re.findall(r"[a-z0-9]+", "".join(c for c in text if not unicodedata.combining(c))))
@@ -61,6 +62,16 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
         except (requests.RequestException, ValueError):
             continue
 
+    def wrong_home_level(item):
+        if abroad:
+            return False
+        words = normalized(" ".join(item)).split()
+        if normalized(level) in {"triennale", "bachelor"}:
+            return any(word.startswith("magistral") or word in {"master", "msc"} for word in words)
+        if normalized(level) in {"magistrale", "master"}:
+            return any(word.startswith("triennal") or word in {"bachelor", "bsc"} for word in words)
+        return False
+
     def rank(item):
         url, title = item
         text = normalized(title + " " + url)
@@ -69,11 +80,8 @@ def search_catalogs(name, program, level, year="", abroad=False, limit=4):
             "piano di studi", "study plan", "course catalog", "course list", "exchange students courses",
             "insegnamenti", "curriculum",
         ))
-        wrong_level = not abroad and (
-            (normalized(level) in {"triennale", "bachelor"} and ("magistral" in text or "master" in text))
-            or (normalized(level) in {"magistrale", "master"} and ("triennal" in text or "bachelor" in text))
-        )
         guidance = any(term in text for term in ("istruzioni", "factsheet", "research"))
-        return 3 * subject + 2 * catalog - 5 * wrong_level - 3 * guidance
+        return 3 * subject + 2 * catalog - 3 * guidance
 
-    return [url for url, _ in sorted(results.items(), key=rank, reverse=True)[:limit]]
+    candidates = [item for item in results.items() if not wrong_home_level(item)]
+    return [url for url, _ in sorted(candidates, key=rank, reverse=True)[:limit]]
