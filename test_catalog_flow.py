@@ -298,6 +298,17 @@ def test_same_title_courses_with_different_credits_or_codes_are_distinct(monkeyp
     assert [(c["crediti"], c["codice"]) for c in courses] == [(6, "P101"), (9, "P101"), (6, "P102")]
 
 
+def test_course_codes_are_preserved_in_csv_and_match_results(monkeypatch):
+    monkeypatch.setattr("analyzer.get_completion",
+                        lambda *_: '{"matches":[{"casa":0,"estero":0,"similarita":80}]}')
+    home = [{"nome": "Physics", "codice": "P101"}]
+    abroad = [{"nome": "Physics", "codice": "PHY2"}]
+    exported = list(csv.DictReader(StringIO(courses_to_csv(home, "Home"))))
+    assert exported[0]["codice"] == "P101"
+    match, = find_matches(home, "Home", abroad, "Abroad", 60)
+    assert (match["codice_casa"], match["codice_estero"]) == ("P101", "PHY2")
+
+
 @pytest.mark.parametrize("catalog", ["Physics - 7.5 ECTS", "Physics - 7,5 CFU",
                                     "nome,crediti\nPhysics,\"7,5\"", "nome,crediti\nPhysics,7.5"])
 def test_fallback_preserves_fractional_credits_in_csv(monkeypatch, catalog):

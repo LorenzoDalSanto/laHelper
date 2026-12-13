@@ -176,15 +176,17 @@ def courses_to_csv(courses: list[dict], university_name: str) -> str:
         return value
 
     output = io.StringIO()
-    writer = csv.DictWriter(output, fieldnames=FIELDS)
+    fields = (*FIELDS, "codice")
+    writer = csv.DictWriter(output, fieldnames=fields)
     writer.writeheader()
-    writer.writerows({field: safe_cell(c.get(field, "")) for field in FIELDS} for c in courses)
+    writer.writerows({field: safe_cell(c.get(field, "")) for field in fields} for c in courses)
     return output.getvalue()
 
 
 def _match(home, abroad, score, reason):
     return {
         "corso_casa": home["nome"], "corso_estero": abroad["nome"],
+        "codice_casa": home.get("codice", ""), "codice_estero": abroad.get("codice", ""),
         "crediti_casa": home.get("crediti", 0), "crediti_estero": abroad.get("crediti", 0),
         "lingua_estero": abroad.get("lingua", "N/D"), "ciclo_estero": abroad.get("ciclo", "N/D"),
         "similarita": score, "motivazione": reason,

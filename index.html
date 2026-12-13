@@ -1026,6 +1026,7 @@ function renderCoursesTable(courses) {
         <thead>
           <tr>
             <th>Nome Corso</th>
+            <th>Codice</th>
             <th>Ciclo</th>
             <th>Lingua</th>
             <th>Crediti</th>
@@ -1036,6 +1037,7 @@ function renderCoursesTable(courses) {
           ${courses.map(c => `
             <tr>
               <td><strong>${esc(c.nome)}</strong></td>
+              <td>${esc(c.codice)}</td>
               <td>${esc(c.ciclo)}</td>
               <td>${esc(c.lingua)}</td>
               <td><span class="badge-credit">${c.crediti} CFU</span></td>
@@ -1144,6 +1146,7 @@ const renderMatchCard = (homeName, abroadName) => (m) => {
       <div class="match-side">
         <div style="font-size:.72rem;font-weight:700;color:var(--blue);text-transform:uppercase;letter-spacing:.04em;margin-bottom:.2rem">🏠 ${esc(homeName)}</div>
         <div class="match-course-name">${esc(m.corso_casa)}</div>
+        ${m.codice_casa ? `<div>${esc(m.codice_casa)}</div>` : ""}
         <div class="match-meta">
           <span class="badge-credit">${m.crediti_casa} CFU</span>
         </div>
@@ -1155,6 +1158,7 @@ const renderMatchCard = (homeName, abroadName) => (m) => {
       <div class="match-side">
         <div style="font-size:.72rem;font-weight:700;color:#92400e;text-transform:uppercase;letter-spacing:.04em;margin-bottom:.2rem">✈️ ${esc(abroadName)}</div>
         <div class="match-course-name">${esc(m.corso_estero)}</div>
+        ${m.codice_estero ? `<div>${esc(m.codice_estero)}</div>` : ""}
         <div class="match-meta">
           <span class="badge-credit">${m.crediti_estero} CFU</span>
           <span>${esc(m.lingua_estero)}</span>
