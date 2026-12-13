@@ -491,6 +491,18 @@ def test_unseen_exchange_fallback_ignores_other_degree_exclusions(monkeypatch):
     assert [(row["nome"], row["crediti"]) for row in rows] == [("Databases", 0), ("Shared course", 5)]
 
 
+@pytest.mark.parametrize("note", [
+    "Not available online. Exchange students may enroll.",
+    "Not available online, but exchange students may enroll.",
+    "Not available online for exchange students.",
+])
+def test_exchange_notes_do_not_treat_online_restrictions_as_exclusions(monkeypatch, note):
+    catalog = CatalogText("BSc Computing", [("BSc Computing\n" + note, "Databases", "6", "DB1", "BSc")])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: pytest.fail("Eligible structured row lost"))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [row["nome"] for row in rows] == ["Databases"]
+
+
 def test_exchange_fallback_preserves_codes_when_checking_modeled_rows(monkeypatch):
     catalog = CatalogText(
         "Core1 | Shared title | 6 ECTS\nDatabases\nAlgorithms | 4 CFU\n" + "Guide information\n" * 500,

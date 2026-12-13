@@ -135,7 +135,9 @@ def _home_excerpt(text):
 
 
 def _exchange_excluded(notes):
-    return bool(re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", notes, re.I))
+    audience = r"(?:incoming |international )?(?:exchange|erasmus)(?: students?)?"
+    restriction = rf"\b(?:not (?:available|open)|unavailable) (?:to|for) {audience}\b"
+    return any(re.search(restriction, clause, re.I) for clause in re.split(r"[.!?;\n]", notes))
 
 
 def _covered_course_keys(prefix, rows):
