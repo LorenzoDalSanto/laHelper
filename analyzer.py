@@ -125,18 +125,28 @@ def _scoped_table_courses(text, program, level):
     degrees = LEVEL_NAMES.get(normalized(level), set())
     if not any(subjects) or not degrees:
         return
+    all_degrees = set().union(*LEVEL_NAMES.values())
     for context, name, credits, code, row_level in getattr(text, "rows", ()):
         heading, *notes = context.splitlines() or [""]
         words = set(normalized(heading).split())
         row_degree = normalized(row_level)
-        if not degrees & words or not any(subject and subject <= words for subject in subjects):
+        context_words = set(normalized(context).split())
+        context_degree = all_degrees & words
+        subject_matches = any(subject and subject <= context_words for subject in subjects)
+        if not subject_matches or (context_degree and not degrees & context_degree):
             continue
         if row_degree and row_degree not in degrees:
             continue
+        if not (row_degree or context_degree):
+            if not ("exchange" in context_words or "erasmus" in context_words):
+                continue
+            named_degrees = all_degrees & (context_words | set(normalized(name).split()))
+            if named_degrees and not degrees & named_degrees:
+                continue
         description = " ".join(notes)
         if re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", description, re.I):
             continue
-        yield _course(name, _table_cycle(row_level or level), credits=_parse_credits(credits),
+        yield _course(name, _table_cycle(row_level or (level if degrees & context_degree else "")), credits=_parse_credits(credits),
                       description=description, code=code)
 
 

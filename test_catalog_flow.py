@@ -194,6 +194,18 @@ def test_incomplete_structured_rows_are_merged_with_model_extraction(monkeypatch
     assert [(row["nome"], row["crediti"]) for row in rows] == [("Databases", 6), ("Distributed Systems", 5)]
 
 
+def test_subject_section_of_exchange_guide_keeps_credit_and_does_not_infer_degree(monkeypatch):
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: pytest.fail("Structured guide reached the model"))
+    context = "Courses for Exchange Students\nComputing"
+    catalog = CatalogText("Exchange guide", [
+        (context, "Data Management", "6", "DB1", ""),
+        (context + "\nMaster's Thesis", "Master's Thesis Computing", "24", "MT1", ""),
+        ("Courses for Exchange Students\nChemistry", "Chemistry", "4", "CH1", ""),
+    ])
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row["crediti"], row["ciclo"]) for row in rows] == [("Data Management", 6, "N/D")]
+
+
 def test_verified_study_plan_fills_missing_credits(monkeypatch):
     monkeypatch.setattr("analyzer.get_completion",
                         lambda *_: '{"courses":[{"nome":"Analisi matematica 1","crediti":0,"fonte":0}]}')

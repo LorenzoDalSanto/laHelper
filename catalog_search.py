@@ -8,7 +8,7 @@ from bs4 import BeautifulSoup
 from extractor import catalog_links, sitemap_links
 
 EXCHANGE_SUBJECTS = {
-    "ingegneria informatica": ("Computer Engineering", "Computer Science"),
+    "ingegneria informatica": ("Computer Engineering", "Computing", "ICT Engineering", "Computer Science"),
 }
 CATALOG_TERMS = (
     "piano di studi", "piani di studio", "percorso formativo", "study plan", "course catalog",
