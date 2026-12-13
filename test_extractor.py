@@ -86,6 +86,20 @@ def test_class_labelled_exchange_levels_filter_out_wrong_cycle(monkeypatch):
     assert [(row["nome"], row["ciclo"]) for row in courses] == [("Databases", "Triennale")]
 
 
+def test_labelled_course_category_must_be_a_degree_value(monkeypatch):
+    monkeypatch.setattr(extractor, "_download", lambda *args: (
+        b'<h2>BSc Computing</h2><table>'
+        b'<tr><td class="unit-title">Databases</td><td class="unit-credits">6</td>'
+        b'<td class="unit-category">Core</td></tr>'
+        b'<tr><td class="unit-title">Algorithms</td><td class="unit-credits">5</td>'
+        b'<td class="unit-category">Core</td><td class="unit-level">BSc</td></tr></table>',
+        "text/html", "utf-8", "https://example.edu/catalog",
+    ))
+    catalog = extractor.extract_from_url("https://example.edu/catalog")
+    assert catalog.rows == [("BSc Computing", "Databases", "6", "", ""),
+                            ("BSc Computing", "Algorithms", "5", "", "BSc")]
+
+
 def test_split_pdf_cells_are_joined_and_incomplete_rows_are_marked(tmp_path):
     path = tmp_path / "exchange.pdf"
     table = Table([["BSc Computing", "", ""], ["Code", "Course Title", "ECTS"],

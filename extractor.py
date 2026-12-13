@@ -240,10 +240,13 @@ def _labelled_html_rows(rows, context):
         if code is not None:
             header.append("Code")
             fields.append(row[code].get_text(" ", strip=True))
-        level = next((i for i, label in enumerate(labels) if label & _LEVEL_HEADERS), None)
-        if level is not None:
-            header.append("Level")
-            fields.append(row[level].get_text(" ", strip=True))
+        for cell, label in zip(row, labels):
+            if label & _LEVEL_HEADERS:
+                value = cell.get_text(" ", strip=True)
+                if _DEGREE_LABEL.fullmatch(value):
+                    header.append("Level")
+                    fields.append(value)
+                    break
         parsed, _, partial = _structured_table([header, fields], context)
         records.extend(parsed)
         incomplete.update(partial)
