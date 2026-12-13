@@ -239,3 +239,14 @@ def test_discovery_keeps_catalogs_for_both_degree_levels(monkeypatch, level, own
     assert catalog_search.search_catalogs("University", "", level) == [
         "https://example.edu/both", f"https://example.edu/{own}",
     ]
+
+
+def test_same_title_courses_with_different_credits_or_codes_are_distinct(monkeypatch):
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: """{"courses":[
+        {"nome":"Physics","crediti":6,"codice":"P101","fonte":0},
+        {"nome":"Physics","crediti":9,"codice":"P101","fonte":0},
+        {"nome":"Physics","crediti":6,"codice":"P102","fonte":0},
+        {"nome":"Physics","crediti":6,"codice":"P101","fonte":0}
+    ]}""")
+    courses = extract_courses([("catalog", "Physics P101 P102")], "University")
+    assert [(c["crediti"], c["codice"]) for c in courses] == [(6, "P101"), (9, "P101"), (6, "P102")]

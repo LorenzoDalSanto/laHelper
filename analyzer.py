@@ -27,8 +27,15 @@ MATCH_SYSTEM = (
 logger = logging.getLogger(__name__)
 
 
-def _course(name, cycle="N/D", language="N/D", credits=0, description=""):
-    return dict(zip(FIELDS, (name, cycle, language, credits, description)))
+def _course(name, cycle="N/D", language="N/D", credits=0, description="", code=None):
+    course = dict(zip(FIELDS, (name, cycle, language, credits, description)))
+    if isinstance(code, str) and code.strip():
+        course["codice"] = code.strip()
+    return course
+
+
+def _course_key(course):
+    return course["nome"].casefold(), course["crediti"], course.get("codice", "").casefold()
 
 
 def _fallback_extract(text):
@@ -39,7 +46,8 @@ def _fallback_extract(text):
             if name:
                 credits = (row.get("crediti") or "").strip()
                 yield _course(name, row.get("ciclo") or "N/D", row.get("lingua") or "N/D",
-                              int(credits) if credits.isdecimal() else 0, row.get("descrizione") or "")
+                              int(credits) if credits.isdecimal() else 0, row.get("descrizione") or "",
+                              row.get("codice"))
         return
 
     for line in text.splitlines():
@@ -95,6 +103,7 @@ Università: {university_name}; corso di laurea/area: {program}; livello: {level
 Uno studente cerca i singoli insegnamenti, non i nomi dei corsi di laurea o delle facoltà.
 Restituisci {{"courses": [{{"nome": "...", "ciclo": "N/D", "lingua": "N/D", "crediti": 0,
 "descrizione": "...", "fonte": 0}}]}}. Il campo fonte è l'indice numerico della fonte.
+Aggiungi il campo "codice" solo se la fonte riporta il codice dell'insegnamento.
 Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizione se disponibile.
 
 """
@@ -117,11 +126,10 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
                 if not title or not 0 <= source < source_count or f" {title} " not in source_text[source]:
                     continue
                 credits = item.get("crediti", 0)
-                courses[name.casefold()] = {
-                    **_course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
-                              int(credits) if str(credits).isdecimal() else 0, str(item.get("descrizione") or "")),
-                    "fonte": documents[source][0],
-                }
+                course = _course(name, str(item.get("ciclo") or "N/D"), str(item.get("lingua") or "N/D"),
+                                 int(credits) if str(credits).isdecimal() else 0, str(item.get("descrizione") or ""),
+                                 item.get("codice"))
+                courses[_course_key(course)] = {**course, "fonte": documents[source][0]}
             except (ValueError, KeyError, TypeError, AttributeError, OverflowError):
                 continue
         logger.info("Estrazione: %d righe modello, %d corsi verificati, tentativo %d",
@@ -132,7 +140,7 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
     if not model_usable:
         for label, content in documents:
             for course in _fallback_extract(content):
-                courses.setdefault(course["nome"].casefold(), {**course, "fonte": label})
+                courses.setdefault(_course_key(course), {**course, "fonte": label})
     return list(courses.values())
 
 
