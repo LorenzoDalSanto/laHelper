@@ -479,6 +479,18 @@ def test_unseen_exchange_fallback_rows_respect_structured_exclusion_notes(monkey
     assert [row["nome"] for row in rows] == ["Databases", "Other course"]
 
 
+def test_unseen_exchange_fallback_ignores_other_degree_exclusions(monkeypatch):
+    catalog = CatalogText(
+        "BSc Computing\nDatabases\n" + "Catalog information\n" * 500
+        + "Shared course | 5 CFU\nMSc Computing\nShared course | 6 CFU",
+        [("MSc Computing\nNot open to exchange students.", "Shared course", "6", "SC1", "MSc")],
+    )
+    responses = iter(['{"courses":', '{"courses":[{"nome":"Databases","fonte":0}]}'])
+    monkeypatch.setattr("analyzer.get_completion", lambda *_: next(responses))
+    rows = extract_courses([("guide", catalog)], "University", "Computing", "Triennale", abroad=True)
+    assert [(row["nome"], row["crediti"]) for row in rows] == [("Databases", 0), ("Shared course", 5)]
+
+
 def test_exchange_fallback_preserves_codes_when_checking_modeled_rows(monkeypatch):
     catalog = CatalogText(
         "Core1 | Shared title | 6 ECTS\nDatabases\nAlgorithms | 4 CFU\n" + "Guide information\n" * 500,

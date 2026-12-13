@@ -290,9 +290,16 @@ Mantieni il nome originale. Usa 0 per crediti sconosciuti e una breve descrizion
         if source not in modeled_prefixes or modeled_prefixes[source] != content:
             excluded = set()
             if abroad:
+                section_lines = None if content is original else {normalized(line) for line in content.splitlines()}
+                degrees = LEVEL_NAMES.get(normalized(level), set())
+                known_degrees = set().union(*LEVEL_NAMES.values())
                 excluded = {(normalized(name), code.casefold())
-                            for context, name, _, code, _ in getattr(original, "rows", ())
-                            if _exchange_excluded(" ".join(context.splitlines()[1:]))}
+                            for context, name, _, code, row_level in getattr(original, "rows", ())
+                            for heading, *notes in [context.splitlines() or [""]]
+                            if (section_lines is None or normalized(heading) in section_lines)
+                            and (not degrees or normalized(row_level) not in known_degrees
+                                 or normalized(row_level) in degrees)
+                            and _exchange_excluded(" ".join(notes))}
             excluded_titles = {name for name, _ in excluded}
             prefix = modeled_prefixes.get(source, "")
             covered = _covered_course_keys(prefix, getattr(original, "rows", ()))
