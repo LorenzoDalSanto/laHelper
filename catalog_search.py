@@ -63,6 +63,12 @@ def _is_pdf(url):
     return urlsplit(url).path.lower().endswith(".pdf")
 
 
+def _is_section_link(url, fragment):
+    return bool(fragment and not _is_pdf(url)
+                and not re.match(r"(?:page|zoom|view|viewrect|pagemode|nameddest|toolbar|navpanes|scrollbar)=",
+                                 unquote(fragment), re.I))
+
+
 def _degree_levels(label):
     words = normalized(label).split()
     levels = set()
@@ -124,7 +130,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     url, fragment = urldefrag(target)
                     if url == urldefrag(parent).url:
                         continue
-                    section_link = bool(fragment) and not abroad
+                    section_link = not abroad and _is_section_link(url, fragment)
                     path = unquote(urlsplit(url).path)
                     label = normalized(path + " " + title)
                     if any(term in label for term in ("shibboleth", "login keycloak", "contact form")):

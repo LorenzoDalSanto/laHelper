@@ -244,6 +244,24 @@ def test_requested_degree_section_supplies_catalog_context_for_linked_pdfs(monke
     assert pdf in catalog_search.search_catalogs("University", "Computing", "Triennale")
 
 
+@pytest.mark.parametrize("target, fragment", [
+    ("study-plan.pdf", "page=2"),
+    ("study-plan.pdf", "master"),
+    ("study-plan", "zoom=100"),
+])
+def test_document_viewer_fragments_preserve_exclusive_degree_labels(monkeypatch, target, fragment):
+    root = "https://example.edu/"
+    overview, catalog = root + "bsc-computing", root + target
+    html = (f'<div id="web"><ol><li><a href="{overview}">BSc Computing</a></li>'
+            f'<li><a href="{catalog}">Computing Bachelor and Master study plan</a></li></ol></div>')
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda url, _:
+                        [(f"{catalog}#{fragment}", "Master’s-only study plan")] if url == overview else [])
+    assert catalog_search.search_catalogs("University", "Computing", "Triennale") == [overview]
+
+
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")
