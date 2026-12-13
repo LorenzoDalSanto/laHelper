@@ -10,6 +10,7 @@ import catalog_search
 from analyzer import _relevant_section, courses_to_csv, extract_courses, find_matches
 from app import app
 from catalog_search import parse_search_results
+from extractor import CatalogText
 
 
 def test_search_results_are_catalog_candidates_on_the_university_domain():
@@ -90,21 +91,21 @@ def test_official_domain_links_supply_course_pdf_when_search_has_no_results(monk
     )
 
 
-def test_official_delft_degree_rows_do_not_need_model_json(monkeypatch):
+def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")
 
     monkeypatch.setattr("analyzer.get_completion", unexpected)
-    rows = extract_courses([("https://filelist.tudelft.nl/catalog.pdf", """
-BSc Computer Science and Engineering
-Only available to BSc Computer Science students enrolled in Exchange Computer Science at our faculty.
-CSE11A Reasoning & Logic BSc 5 1 (Fall) CSE1300
-CSE13A* Linear Algebra BSc 5 3 (Spring) CSE1205
-BSc Electrical Engineering
-CSE12A Unrelated Course BSc 4 2 (Fall)
-""")], "TU Delft", "Ingegneria Informatica", "Triennale", abroad=True)
+    eligible = "BSc Computer Science and Engineering\nOnly available to exchange students in this faculty."
+    catalog = CatalogText("Exchange catalog", [
+        (eligible, "Reasoning & Logic", "5", "X11", "BSc"),
+        (eligible, "Linear Algebra", "5", "X13", "BSc"),
+        ("BSc Electrical Engineering", "Unrelated Course", "4", "EE1", "BSc"),
+    ])
+    rows = extract_courses([("https://docs.example.edu/catalog.pdf", catalog)],
+                           "Another University", "Ingegneria Informatica", "Triennale", abroad=True)
     assert [(row["codice"], row["nome"], row["crediti"]) for row in rows] == [
-        ("CSE11A", "Reasoning & Logic", 5), ("CSE13A", "Linear Algebra", 5),
+        ("X11", "Reasoning & Logic", 5), ("X13", "Linear Algebra", 5),
     ]
     assert all("Only available to" in row["descrizione"] for row in rows)
 

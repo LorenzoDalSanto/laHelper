@@ -49,6 +49,10 @@ def _course_key(course):
 
 
 def _fallback_extract(text):
+    if getattr(text, "rows", ()):
+        for _, name, credits, code, level in text.rows:
+            yield _course(name, _table_cycle(level), credits=_parse_credits(credits), code=code)
+        return
     reader = csv.DictReader(io.StringIO(text))
     if reader.fieldnames and "nome" in reader.fieldnames:
         for row in reader:
@@ -98,22 +102,29 @@ def _relevant_section(text, program, level):
     return "\n".join(lines[start:]) if start is not None else text
 
 
-def _official_exchange_rows(label, section):
-    if not label.startswith("https://filelist.tudelft.nl/"):
-        return []
-    lines = section.splitlines()
-    if not lines or not re.fullmatch(r"BSc Computer Science(?: and Engineering)?", lines[0].strip(), re.I):
-        return []
-    eligibility = next((line for line in lines[1:5] if line.startswith("Only available to ")), "")
-    rows = []
-    for line in lines:
-        match = re.fullmatch(r"(CSE[0-9][0-9A-Z]+)\** (.+?) BSc ([0-9]+(?:[.,][0-9]+)?) "
-                             r"[1-4](?: \((?:Fall|Spring)\))?(?: .*)?", line)
-        if not match or match[2].endswith("-"):
+def _table_cycle(level):
+    return next((cycle.capitalize() for cycle, names in LEVEL_NAMES.items() if normalized(level) in names),
+                level or "N/D")
+
+
+def _scoped_table_courses(text, program, level):
+    subjects = [set(normalized(name).split()) for name in EXCHANGE_SUBJECTS.get(normalized(program), (program,))]
+    degrees = LEVEL_NAMES.get(normalized(level), set())
+    if not any(subjects) or not degrees:
+        return
+    for context, name, credits, code, row_level in getattr(text, "rows", ()):
+        heading, *notes = context.splitlines() or [""]
+        words = set(normalized(heading).split())
+        row_degree = normalized(row_level)
+        if not degrees & words or not any(subject and subject <= words for subject in subjects):
             continue
-        rows.append(_course(match[2], "Triennale", credits=_parse_credits(match[3]),
-                            description=eligibility, code=match[1]))
-    return rows
+        if row_degree and row_degree not in degrees:
+            continue
+        description = " ".join(notes)
+        if re.search(r"\b(?:not (?:available|open)|unavailable)\b.*\bexchange\b", description, re.I):
+            continue
+        yield _course(name, _table_cycle(row_level or level), credits=_parse_credits(credits),
+                      description=description, code=code)
 
 
 def extract_courses(documents, university_name, program="", level="", year="", abroad=False):
@@ -123,7 +134,7 @@ def extract_courses(documents, university_name, program="", level="", year="", a
     if abroad:
         remaining = []
         for label, text in documents:
-            rows = _official_exchange_rows(label, _relevant_section(text, program, level))
+            rows = list(_scoped_table_courses(text, program, level))
             if not rows:
                 remaining.append((label, text))
             for course in rows:

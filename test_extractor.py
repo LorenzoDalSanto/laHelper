@@ -28,6 +28,25 @@ def test_pdf_study_plan_keeps_credits_aligned_with_multiline_titles(tmp_path):
     assert "Analisi matematica 1 | 12 CFU" in extractor.extract_from_pdf(path)
 
 
+def test_english_pdf_table_preserves_code_level_and_fractional_credits(tmp_path):
+    path = tmp_path / "exchange.pdf"
+    table = Table([["BSc Computing", "", "", ""], ["Course Code", "Course Title", "Level", "ECTS"],
+                   ["M101", "Linear Algebra", "BSc", "7,5"]],
+                  style=[("GRID", (0, 0), (-1, -1), 1, colors.black)])
+    SimpleDocTemplate(str(path)).build([table])
+    assert extractor.extract_from_pdf(path).rows == [("BSc Computing", "Linear Algebra", "7,5", "M101", "BSc")]
+
+
+def test_html_table_reads_columns_by_heading(monkeypatch):
+    monkeypatch.setattr(extractor, "_download", lambda *args: (
+        b"<h2>BSc Computing</h2><table><tr><th>Credits</th><th>Course name</th><th>Code</th></tr>"
+        b"<tr><td>6 ECTS</td><td>Databases</td><td>DB1</td></tr></table>",
+        "text/html", "utf-8", "https://example.edu/catalog",
+    ))
+    catalog = extractor.extract_from_url("https://example.edu/catalog")
+    assert catalog.rows == [("BSc Computing", "Databases", "6", "DB1", "")]
+
+
 def test_fetch_pins_dns_and_validates_the_next_redirect(monkeypatch):
     answers = iter(["93.184.216.34", "127.0.0.1"])
     resolutions = []

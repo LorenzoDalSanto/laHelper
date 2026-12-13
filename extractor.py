@@ -135,9 +135,66 @@ def extract_from_url(url: str, timeout: int = 8) -> str:
 
     for tag in soup(["script", "style", "nav", "footer", "header", "aside"]):
         tag.decompose()
-    for row in soup.select("tr"):
-        row.replace_with(" | ".join(cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])))
-    return "\n".join(soup.stripped_strings)
+    tables = []
+    for table in soup.select("table"):
+        heading = table.find_previous(["h1", "h2", "h3", "h4", "h5", "h6"])
+        caption = table.find("caption")
+        context = "\n".join(node.get_text(" ", strip=True) for node in (heading, caption) if node)
+        rows = [[cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])]
+                for row in table.select("tr")]
+        records, _ = _structured_table(rows, context)
+        tables.extend(records)
+        for row in table.select("tr"):
+            row.replace_with(" | ".join(cell.get_text(" ", strip=True) for cell in row.find_all(["td", "th"])))
+    return CatalogText("\n".join(soup.stripped_strings), tables)
+
+
+class CatalogText(str):
+    def __new__(cls, text, rows):
+        rendered = "\n".join(dict.fromkeys(f"{name} | {credits} CFU" for _, name, credits, _, _ in rows))
+        instance = super().__new__(cls, "\n\n".join(part for part in (text, rendered) if part))
+        instance.rows = rows
+        return instance
+
+
+_TITLE_HEADERS = {"course", "course name", "course title", "course unit", "module", "module name", "module title",
+                  "nome insegnamento", "denominazione insegnamento", "insegnamento", "titolo", "vak",
+                  "opleidingsonderdeel", "intitulé du cours", "intitulé"}
+_CREDIT_HEADERS = {"ec", "e c", "ects", "ects credits", "credits", "credit", "cfu", "study points", "studiepunten", "sp"}
+_CODE_HEADERS = {"code", "course code", "module code", "codice", "codice insegnamento", "vakcode"}
+_LEVEL_HEADERS = {"cat", "category", "level", "cycle", "ciclo", "niveau"}
+
+
+def _header(cell):
+    return " ".join(re.findall(r"[^\W_]+", (cell or "").casefold()))
+
+
+def _structured_table(rows, context="", previous=None):
+    records = []
+    columns = previous
+    for row in rows:
+        keys = [_header(cell) for cell in row]
+        names = [i for i, key in enumerate(keys) if key in _TITLE_HEADERS]
+        credit_cols = [i for i, key in enumerate(keys) if key in _CREDIT_HEADERS]
+        if names and credit_cols:
+            code = next((i for i, key in enumerate(keys) if key in _CODE_HEADERS), None)
+            level = next((i for i, key in enumerate(keys) if key in _LEVEL_HEADERS), None)
+            columns = len(row), names[0], credit_cols[0], code, level
+            continue
+        nonempty = [cell.strip() for cell in row if cell and cell.strip()]
+        if len(nonempty) == 1 and re.search(r"\b(?:bsc|msc|bachelor|master|triennale|magistrale)\b",
+                                            nonempty[0].splitlines()[0], re.I):
+            context = nonempty[0]
+        if columns is None or len(row) != columns[0]:
+            continue
+        _, title, credit, code, level = columns
+        name = " ".join(re.sub(r"-\s*\n\s*", "-", row[title] or "").split())
+        amount = re.fullmatch(r"([0-9]{1,2}(?:[.,][0-9]+)?)(?:\s*(?:ECTS|CFU|EC))?", (row[credit] or "").strip(), re.I)
+        if name and amount:
+            code_value = (row[code] or "").strip().rstrip("*") if code is not None else ""
+            level_value = (row[level] or "").strip() if level is not None else ""
+            records.append((context, name, amount[1], code_value, level_value))
+    return records, (columns, context)
 
 
 def extract_from_pdf(file_path) -> str:
@@ -151,23 +208,16 @@ def extract_from_pdf(file_path) -> str:
             pages = []
             credit_rows = []
             with pdfplumber.open(file_path) as pdf:
-                columns = None
+                columns, context = None, ""
                 for page in pdf.pages:
                     t = page.extract_text()
                     if t:
                         pages.append(t)
-                    if columns is not None or (t and "Nome insegnamento" in t and "CFU" in t):
+                    if columns or (t and re.search(r"\b(?:CFU|ECTS|EC|credits?|study points|studiepunten|course name)\b", t, re.I)):
                         for table in page.extract_tables():
-                            for row in table:
-                                if "Nome insegnamento" in row and "CFU" in row:
-                                    columns = len(row), row.index("Nome insegnamento"), row.index("CFU")
-                                if columns is None or len(row) != columns[0]:
-                                    continue
-                                name = " ".join((row[columns[1]] or "").split())
-                                credits = (row[columns[2]] or "").strip()
-                                if name and re.fullmatch(r"[0-9]{1,2}(?:[.,][0-9]+)?", credits):
-                                    credit_rows.append(f"{name} | {credits} CFU")
-            return "\n\n".join(["\n".join(dict.fromkeys(credit_rows)), *pages]).strip()
+                            records, (columns, context) = _structured_table(table, context, columns)
+                            credit_rows.extend(records)
+            return CatalogText("\n\n".join(pages).strip(), list(dict.fromkeys(credit_rows)))
 
         else:  # pypdf2
             import PyPDF2
