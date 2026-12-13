@@ -81,14 +81,21 @@ def _relevant_section(text, program, level):
     if not any(subjects) or not degrees:
         return text
     lines = text.splitlines()
+    all_degrees = set().union(*LEVEL_NAMES.values())
+    start = None
     for i, heading in enumerate(lines):
         if "." * 3 in heading or len(heading) > 110:
             continue
-        words = set(normalized(heading).split())
+        tokens = normalized(heading).split()
+        words = set(tokens)
+        if start is not None:
+            if tokens and tokens[0] in all_degrees:
+                return "\n".join(lines[start:i])
+            continue
         if degrees & words and any(subject <= words and len(words - subject - degrees) <= 3
                                    for subject in subjects):
-            return "\n".join(lines[i:])
-    return text
+            start = i
+    return "\n".join(lines[start:]) if start is not None else text
 
 
 def extract_courses(documents, university_name, program="", level="", year="", abroad=False):
@@ -105,9 +112,12 @@ def extract_courses(documents, university_name, program="", level="", year="", a
     excerpts = "\n\n".join(f"Fonte {i}:\n{text[:lengths[i]]}" for i, text in enumerate(excerpts_by_source))
     restriction = (
         "Dai priorità all'area disciplinare e al livello indicato; se la fonte esclude gli studenti "
-        "in scambio per un insegnamento, non includerlo."
+        "in scambio per un insegnamento, non includerlo. Se invece il corso è aperto agli studenti "
+        "in scambio di un programma specifico, includilo per quell'area e indica la condizione."
         if abroad else "Includi solo insegnamenti del corso di laurea indicato, se specificato."
     )
+    if abroad and normalized(program) in EXCHANGE_SUBJECTS:
+        program = " / ".join(EXCHANGE_SUBJECTS[normalized(program)])
     prompt = f"""
 Università: {university_name}; corso di laurea/area: {program}; livello: {level}; anno: {year or "non indicato"}.
 {restriction}

@@ -68,8 +68,9 @@ def test_inherited_italian_program_finds_english_exchange_catalog(monkeypatch):
         "https://example.edu/course-list.pdf",
     ]
     assert any("Computer Engineering Bachelor" in query for query in queried)
-    assert _relevant_section("Introduction\nBSc Computer Science\nData Structures",
-                             "Ingegneria Informatica", "Triennale").startswith("BSc Computer Science")
+    assert _relevant_section("Introduction\nBSc Computer Science\nData Structures\n"
+                             "BSc Electrical Engineering\nSignals\nMSc Applied Mathematics\nAnalysis",
+                             "Ingegneria Informatica", "Triennale") == "BSc Computer Science\nData Structures"
 
 
 def test_official_exchange_index_supplies_course_pdf_when_search_has_no_results(monkeypatch):
