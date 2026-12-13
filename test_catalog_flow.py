@@ -230,6 +230,20 @@ def test_shared_catalog_level_is_not_overridden_by_links_to_a_section(monkeypatc
     assert all("#" not in url for url in results)
 
 
+def test_requested_degree_section_supplies_catalog_context_for_linked_pdfs(monkeypatch):
+    root = "https://example.edu/"
+    overview, catalog, pdf = root + "bsc-computing", root + "details", root + "123.pdf"
+    html = f'<div id="web"><ol><li><a href="{overview}">BSc Computing</a></li></ol></div>'
+    monkeypatch.setattr(catalog_search, "university_domain", lambda _: "example.edu")
+    monkeypatch.setattr(catalog_search.requests, "get",
+                        lambda *args, **kwargs: SimpleNamespace(raise_for_status=lambda: None, text=html))
+    monkeypatch.setattr(catalog_search, "catalog_links", lambda url, _: {
+        overview: [(catalog + "#bachelor", "BSc Computing study plan")],
+        catalog: [(pdf, "Download")],
+    }.get(url, []))
+    assert pdf in catalog_search.search_catalogs("University", "Computing", "Triennale")
+
+
 def test_scoped_structured_rows_do_not_need_model_json(monkeypatch):
     def unexpected(*args):
         pytest.fail("The official structured course rows do not need a model call")

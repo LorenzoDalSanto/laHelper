@@ -124,6 +124,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     url, fragment = urldefrag(target)
                     if url == urldefrag(parent).url:
                         continue
+                    section_link = bool(fragment) and not abroad
                     path = unquote(urlsplit(url).path)
                     label = normalized(path + " " + title)
                     if any(term in label for term in ("shibboleth", "login keycloak", "contact form")):
@@ -135,7 +136,7 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                     academic_link = any(term in label for term in ("corso di studi", "cosa studio", "course offer",
                                                                    "exchange", "incoming", "programme"))
                     if not abroad and wrong_level((url, title)):
-                        if (not fragment and (is_catalog or catalog_pdf) and url in results
+                        if (not section_link and (is_catalog or catalog_pdf) and url in results
                                 and (_degree_levels(results[url]) != {"bachelor", "master"}
                                      or _explicitly_single_degree(title))):
                             results[url] = title
@@ -146,18 +147,19 @@ def _follow_catalog_links(domain, results, rank, wrong_level, abroad, subject_ma
                         continue
                     parent_context = f"{parent_label} {unquote(parent)}"
                     link_levels = _degree_levels(label) if not abroad else set()
-                    inherit = ((abroad or not fragment)
+                    inherit = (not section_link
                                and (not link_levels or _degree_levels(parent_context) <= link_levels))
-                    context = "" if fragment and not abroad and _degree_levels(title) else title
+                    context = title
                     if inherit and ((is_catalog or catalog_pdf or academic_link) and subject_match(parent_context)
                             or abroad and is_catalog and "exchange" in normalized(parent_context)):
                         context = f"{title} {parent_context}".strip()
                     if is_catalog or catalog_pdf:
+                        page_label = "" if section_link and link_levels else context
                         if inherit and pdf and parent_is_catalog:
-                            context = f"{context} {unquote(parent)}"
+                            page_label = f"{page_label} {unquote(parent)}"
                         existing = results.get(url, "")
-                        if context and normalized(context) not in normalized(existing):
-                            results[url] = f"{context} {existing}".strip()
+                        if page_label and normalized(page_label) not in normalized(existing):
+                            results[url] = f"{page_label} {existing}".strip()
                         else:
                             results.setdefault(url, existing)
                     if not pdf:
